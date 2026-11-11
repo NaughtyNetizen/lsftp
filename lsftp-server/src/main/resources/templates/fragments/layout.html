@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title}">LSFTP</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+
+<!-- 顶部导航：主从布局的“主”导航条，所有页面共用 -->
+<nav th:fragment="nav(active)" class="topbar">
+    <div class="brand">LSFTP<span class="brand-sub">安全文件传输</span></div>
+    <div class="nav-links">
+        <a href="/" th:classappend="${active == 'files'} ? 'active' : ''">文件管理</a>
+        <a href="/tasks" th:classappend="${active == 'tasks'} ? 'active' : ''">传输任务</a>
+        <a href="/admin/audit" id="nav-audit" th:classappend="${active == 'audit'} ? 'active' : ''" hidden>审计日志</a>
+    </div>
+    <div class="nav-user">
+        <span id="nav-username" class="muted"></span>
+        <button id="logout-btn" class="btn ghost" type="button">退出</button>
+    </div>
+</nav>
+
+<!-- 轻提示容器 -->
+<div th:fragment="toasts" id="toasts" class="toasts" aria-live="polite"></div>
+
+<th:block th:fragment="scripts">
+    <script th:src="@{/js/lsftp.js}"></script>
+</th:block>
+
+</body>
+</html>

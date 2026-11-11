@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('LSFTP · 审计日志')}"></head>
+<body>
+
+<nav th:replace="~{fragments/layout :: nav('audit')}"></nav>
+
+<main class="container">
+    <header class="page-head">
+        <div>
+            <h2>审计日志</h2>
+            <p class="muted small">最近 200 条安全审计记录（仅 ADMIN 可见数据）</p>
+        </div>
+        <div class="toolbar">
+            <button id="audit-refresh-btn" class="btn ghost" type="button">刷新</button>
+        </div>
+    </header>
+
+    <section class="panel">
+        <table class="table" id="audit-table">
+            <thead>
+            <tr>
+                <th class="col-time">时间</th>
+                <th class="col-uid">用户 ID</th>
+                <th class="col-ip">IP</th>
+                <th class="col-event">事件</th>
+                <th class="col-detail">详情</th>
+                <th class="col-result">结果</th>
+            </tr>
+            </thead>
+            <tbody id="audit-tbody">
+            <tr class="empty-row"><td colspan="6">加载中…</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<div th:replace="~{fragments/layout :: toasts}"></div>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+    LSFTP.initAuditPage();
+</script>
+</body>
+</html>

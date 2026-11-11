@@ -18,7 +18,8 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Token authentication for the LSFTP frame endpoint (design doc §3.6).
+ * Token authentication for the LSFTP frame endpoint and the ADMIN audit API
+ * (design doc §3.6, §7.4).
  *
  * <p>Runs after {@link RateLimitFilter}. REGISTER/LOGIN frames pass through anonymously; every
  * other frame must carry {@code LSFTP-Token}. A valid token populates the Spring security context
@@ -38,7 +39,8 @@ public class TokenAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !FrameRequests.isFrameEndpoint(request);
+        // frame endpoint + ADMIN audit API (same LSFTP-Token session system, design doc §7.4)
+        return !FrameRequests.isFrameEndpoint(request) && !FrameRequests.isAdminApiEndpoint(request);
     }
 
     @Override

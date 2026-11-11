@@ -12,14 +12,26 @@ final class FrameRequests {
 
     /** True when the request targets the single LSFTP protocol endpoint. */
     static boolean isFrameEndpoint(HttpServletRequest request) {
+        return Protocol.FRAME_ENDPOINT.equals(pathOf(request));
+    }
+
+    /**
+     * True for the ADMIN audit API: it authenticates with the same {@code LSFTP-Token} header
+     * as the frame endpoint (Web UI shares one session system, design doc §7.4 / §12).
+     */
+    static boolean isAdminApiEndpoint(HttpServletRequest request) {
+        String path = pathOf(request);
+        return path != null && path.startsWith("/admin/api/");
+    }
+
+    private static String pathOf(HttpServletRequest request) {
         String uri = request.getRequestURI();
         if (uri == null) {
-            return false;
+            return null;
         }
         String contextPath = request.getContextPath();
-        String path = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
+        return (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
                 ? uri.substring(contextPath.length()) : uri;
-        return Protocol.FRAME_ENDPOINT.equals(path);
     }
 
     /**

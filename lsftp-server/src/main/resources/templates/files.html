@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('LSFTP · 文件管理')}"></head>
+<body>
+
+<nav th:replace="~{fragments/layout :: nav('files')}"></nav>
+
+<main class="container">
+    <header class="page-head">
+        <div>
+            <h2>文件管理</h2>
+            <p class="muted small">本人 ACTIVE 文件 · 端到端 SHA-256 校验 · 存储侧 AES-256-GCM 加密</p>
+        </div>
+        <div class="toolbar">
+            <button id="refresh-btn" class="btn ghost" type="button">刷新</button>
+            <label class="btn primary" for="upload-input">上传文件</label>
+            <input id="upload-input" type="file" multiple hidden>
+        </div>
+    </header>
+
+    <section class="panel">
+        <table class="table" id="file-table">
+            <thead>
+            <tr>
+                <th class="col-name">文件名</th>
+                <th class="col-size">大小</th>
+                <th class="col-sha">SHA-256（前 16 位）</th>
+                <th class="col-time">上传时间</th>
+                <th class="col-actions">操作</th>
+            </tr>
+            </thead>
+            <tbody id="file-tbody">
+            <tr class="empty-row"><td colspan="5">加载中…</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<!-- 文件详情抽屉（主从布局的“从”视图） -->
+<div id="drawer-overlay" class="overlay" hidden></div>
+<aside id="file-drawer" class="drawer" aria-label="文件详情">
+    <header class="drawer-head">
+        <h3>文件详情</h3>
+        <button id="drawer-close" class="btn ghost" type="button">关闭</button>
+    </header>
+    <dl class="detail-list">
+        <dt>文件名</dt><dd id="detail-name" class="wrap"></dd>
+        <dt>大小</dt><dd id="detail-size"></dd>
+        <dt>SHA-256</dt><dd id="detail-sha" class="mono wrap"></dd>
+        <dt>文件 ID</dt><dd id="detail-id" class="mono wrap"></dd>
+        <dt>上传时间</dt><dd id="detail-time"></dd>
+    </dl>
+</aside>
+
+<!-- 删除确认弹窗 -->
+<div id="confirm-overlay" class="overlay" hidden>
+    <div class="modal panel" role="dialog" aria-modal="true" aria-label="删除确认">
+        <h3>确认删除</h3>
+        <p id="confirm-text" class="muted"></p>
+        <div class="modal-actions">
+            <button id="confirm-cancel" class="btn ghost" type="button">取消</button>
+            <button id="confirm-ok" class="btn danger" type="button">删除</button>
+        </div>
+    </div>
+</div>
+
+<div th:replace="~{fragments/layout :: toasts}"></div>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+    LSFTP.initFilesPage();
+</script>
+</body>
+</html>

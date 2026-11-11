@@ -67,8 +67,12 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(registry -> registry
                         .requestMatchers(Protocol.FRAME_ENDPOINT).permitAll()
-                        .requestMatchers("/", "/login", "/register", "/error", "/favicon.ico",
+                        // UI page shells are public; all data flows through the frame endpoint
+                        // or /admin/api/** with the LSFTP-Token header (design doc §7.4)
+                        .requestMatchers("/", "/login", "/register", "/tasks", "/admin/audit",
+                                "/error", "/favicon.ico",
                                 "/css/**", "/js/**", "/images/**", "/static/**", "/webjars/**").permitAll()
+                        .requestMatchers("/admin/api/**").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling

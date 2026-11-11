@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('LSFTP · 传输任务')}"></head>
+<body>
+
+<nav th:replace="~{fragments/layout :: nav('tasks')}"></nav>
+
+<main class="container">
+    <header class="page-head">
+        <div>
+            <h2>传输任务</h2>
+            <p class="muted small">本浏览器会话的上传 / 下载任务 · 进度实时刷新 · 失败任务可回到文件页重试（自动续传）</p>
+        </div>
+        <div class="toolbar">
+            <button id="clear-tasks-btn" class="btn ghost" type="button">清空记录</button>
+        </div>
+    </header>
+
+    <section class="panel">
+        <table class="table" id="task-table">
+            <thead>
+            <tr>
+                <th class="col-name">文件名</th>
+                <th class="col-dir">方向</th>
+                <th class="col-progress">进度</th>
+                <th class="col-status">状态</th>
+                <th class="col-error">备注</th>
+            </tr>
+            </thead>
+            <tbody id="task-tbody">
+            <tr class="empty-row"><td colspan="5">暂无传输任务</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<div th:replace="~{fragments/layout :: toasts}"></div>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+    LSFTP.initTasksPage();
+</script>
+</body>
+</html>

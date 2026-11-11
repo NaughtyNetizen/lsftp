@@ -16,4 +16,7 @@ public interface AuditEntryRepository extends JpaRepository<AuditEntry, Long> {
 
     /** Newest first, paged: used by the ADMIN audit view. */
     Page<AuditEntry> findAllByOrderByIdDesc(Pageable pageable);
+
+    /** Latest 200 records, newest first: backs GET /admin/api/audit. */
+    List<AuditEntry> findTop200ByOrderByIdDesc();
 }

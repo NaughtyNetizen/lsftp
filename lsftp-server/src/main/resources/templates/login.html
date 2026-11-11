@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('LSFTP · 登录')}"></head>
+<body class="login-body">
+
+<main class="login-card panel">
+    <div class="login-brand">
+        <h1>LSFTP</h1>
+        <p class="muted">安全文件传输系统 · 实验 1B</p>
+    </div>
+
+    <div class="tabs" role="tablist">
+        <button id="tab-login" class="tab active" type="button" role="tab">登录</button>
+        <button id="tab-register" class="tab" type="button" role="tab">注册</button>
+    </div>
+
+    <form id="login-form" class="stack" autocomplete="off">
+        <label class="field">
+            <span>用户名</span>
+            <input id="login-username" name="username" type="text" required
+                   pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
+        </label>
+        <label class="field">
+            <span>密码</span>
+            <input id="login-password" name="password" type="password" required placeholder="请输入密码">
+        </label>
+        <button class="btn primary block" type="submit">登录</button>
+    </form>
+
+    <form id="register-form" class="stack" autocomplete="off" hidden>
+        <label class="field">
+            <span>用户名</span>
+            <input id="register-username" name="username" type="text" required
+                   pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
+        </label>
+        <label class="field">
+            <span>密码</span>
+            <input id="register-password" name="password" type="password" required minlength="8"
+                   placeholder="至少 8 位，须含字母和数字">
+        </label>
+        <label class="field">
+            <span>确认密码</span>
+            <input id="register-confirm" name="confirm" type="password" required minlength="8"
+                   placeholder="再次输入密码">
+        </label>
+        <button class="btn primary block" type="submit">注册</button>
+    </form>
+
+    <p class="muted small login-note">会话令牌仅保存在本浏览器 sessionStorage；所有请求经 LSFTP 协议帧端点加密传输。</p>
+</main>
+
+<div th:replace="~{fragments/layout :: toasts}"></div>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+    LSFTP.initLoginPage();
+</script>
+</body>
+</html>
