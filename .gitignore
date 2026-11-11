@@ -18,3 +18,5 @@ __pycache__/
 *.pyc
 attacker/output/
 node_modules/
+# E2E scratch
+.e2e/
