@@ -1,0 +1,135 @@
+# =============================================================================
+# LSFTP - secure file transfer system (Software & System Security, Exp 1B)
+#
+# Five services ONLY: ca / db / server / client-a / client-b.
+# (No attacker node in this phase - defensive system only.)
+#
+# Usage:
+#   cp .env.example .env        # then edit secrets (MASTER_KEY, passwords)
+#   docker compose up -d --build
+#   docker compose run --rm client-a   # interactive CLI for client-a
+#
+# Startup order: ca generates the PKI into the shared `certs` volume and
+# exits; db must be healthy; only then does the server start (mTLS material
+# and database both guaranteed present).
+# =============================================================================
+
+services:
+  # --- Init: one-shot PKI generation (design doc §4.1) ----------------------
+  ca:
+    image: alpine:3.20
+    command: sh -c "apk add --no-cache openssl >/dev/null && sh /scripts/gen-certs.sh"
+    environment:
+      CERT_PASSWORD: ${CERT_PASSWORD:-changeit}
+    volumes:
+      - ./docker:/scripts:ro
+      - certs:/certs
+    restart: "no"
+    networks:
+      - lsftp-net
+
+  # --- Metadata database -----------------------------------------------------
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: lsftp
+      MYSQL_USER: ${LSFTP_DB_USER:-lsftp}
+      MYSQL_PASSWORD: ${LSFTP_DB_PASSWORD:-lsftp-dev-pass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-dev-pass}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # $$ escapes compose interpolation; the shell expands the container env.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks:
+      - lsftp-net
+
+  # --- LSFTP server (TLS/mTLS, port 8443) ------------------------------------
+  server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.server
+    depends_on:
+      db:
+        condition: service_healthy
+      ca:
+        condition: service_completed_successfully
+    ports:
+      - "8443:8443"
+    environment:
+      LSFTP_KEYSTORE: /certs/server-keystore.p12
+      LSFTP_KEYSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+      LSFTP_TRUSTSTORE: /certs/truststore.p12
+      LSFTP_TRUSTSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+      LSFTP_DB_HOST: db
+      LSFTP_DB_USER: ${LSFTP_DB_USER:-lsftp}
+      LSFTP_DB_PASSWORD: ${LSFTP_DB_PASSWORD:-lsftp-dev-pass}
+      # Demo default below; OVERRIDE in .env (openssl rand -base64 32).
+      LSFTP_MASTER_KEY: ${LSFTP_MASTER_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      LSFTP_STORAGE_ROOT: /data/storage
+    # Hardening: read-only root filesystem; only /tmp (tmpfs), the storage
+    # volume and the read-only certs volume are accessible for writes/reads.
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - certs:/certs:ro
+      - storage-data:/data/storage
+    networks:
+      - lsftp-net
+
+  # --- Interactive CLI clients (each holds its own mTLS certificate) ---------
+  client-a:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    environment:
+      LSFTP_SERVER: https://server:8443
+      LSFTP_KEYSTORE: /certs/client-a-keystore.p12
+      LSFTP_KEYSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+      LSFTP_TRUSTSTORE: /certs/truststore.p12
+      LSFTP_TRUSTSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+    volumes:
+      - certs:/certs:ro
+      - client-a-data:/data
+    stdin_open: true
+    tty: true
+    depends_on:
+      - server
+    networks:
+      - lsftp-net
+
+  client-b:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    environment:
+      LSFTP_SERVER: https://server:8443
+      LSFTP_KEYSTORE: /certs/client-b-keystore.p12
+      LSFTP_KEYSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+      LSFTP_TRUSTSTORE: /certs/truststore.p12
+      LSFTP_TRUSTSTORE_PASSWORD: ${CERT_PASSWORD:-changeit}
+    volumes:
+      - certs:/certs:ro
+      - client-b-data:/data
+    stdin_open: true
+    tty: true
+    depends_on:
+      - server
+    networks:
+      - lsftp-net
+
+networks:
+  lsftp-net:
+    driver: bridge
+
+volumes:
+  certs:
+  db-data:
+  storage-data:
+  client-a-data:
+  client-b-data:

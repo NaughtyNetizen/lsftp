@@ -1,0 +1,37 @@
+# =============================================================================
+# Dockerfile.client - LSFTP CLI client (fat jar, mTLS)
+#
+# Multi-stage:
+#   1. build  : maven:3.9-eclipse-temurin-21, builds lsftp-client fat jar
+#   2. runtime: eclipse-temurin:21-jre-jammy, non-root uid 10001
+#
+# The CLI reads its configuration from environment variables (LSFTP_SERVER,
+# LSFTP_KEYSTORE, LSFTP_KEYSTORE_PASSWORD, LSFTP_TRUSTSTORE,
+# LSFTP_TRUSTSTORE_PASSWORD); no command-line arguments are baked in.
+# Working directory is /data (a mounted volume) so downloads land there.
+# =============================================================================
+
+# ---- Stage 1: build --------------------------------------------------------
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY . .
+RUN mvn -q -pl lsftp-client -am package -DskipTests
+
+# ---- Stage 2: runtime ------------------------------------------------------
+FROM eclipse-temurin:21-jre-jammy
+
+# Non-root service account (uid 10001, same as server).
+RUN groupadd --gid 10001 lsftp \
+    && useradd --uid 10001 --gid lsftp --home-dir /data --shell /usr/sbin/nologin lsftp
+
+COPY --from=build /build/lsftp-client/target/lsftp-client-1.0.0.jar /app/app.jar
+
+# /data is the download landing zone (mounted volume).
+RUN mkdir -p /app /data \
+    && chown -R lsftp:lsftp /app /data
+
+USER lsftp
+WORKDIR /data
+
+# Main class: com.lsftp.client.cli.Main (set by the fat-jar manifest).
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

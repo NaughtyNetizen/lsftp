@@ -1,0 +1,55 @@
+# =============================================================================
+# Dockerfile.server - LSFTP server (Spring Boot, TLS/mTLS on 8443)
+#
+# Multi-stage:
+#   1. build  : maven:3.9-eclipse-temurin-21, builds lsftp-server (+ -am deps)
+#   2. runtime: eclipse-temurin:21-jre-jammy, non-root uid 10001, acl tools
+#
+# Security posture (design doc §8.3, PDF p45):
+#   - runs as non-root user "lsftp" (uid 10001)
+#   - root filesystem is read-only (compose read_only: true); only the
+#     storage/certs volumes and a tmpfs /tmp are writable
+#   - entrypoint runs acl-setup.sh (idempotent chmod 700 + setfacl demo),
+#     then execs java. ACL demo failures never block startup.
+#   - java.io.tmpdir points at /tmp (tmpfs) because the root fs is read-only.
+# =============================================================================
+
+# ---- Stage 1: build --------------------------------------------------------
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+# Copy the whole multi-module project (parent pom + common + server + client).
+COPY . .
+# Build only the server module and its dependencies; skip tests here (tests
+# run in the local dev-build / CI, not in the image build).
+RUN mvn -q -pl lsftp-server -am package -DskipTests
+
+# ---- Stage 2: runtime ------------------------------------------------------
+FROM eclipse-temurin:21-jre-jammy
+
+# acl provides setfacl/getfacl for the p45 ACL demonstration.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends acl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Non-root service account (uid 10001).
+RUN groupadd --gid 10001 lsftp \
+    && useradd --uid 10001 --gid lsftp --home-dir /app --shell /usr/sbin/nologin lsftp
+
+# Application jar (agreed artifact name).
+COPY --from=build /build/lsftp-server/target/lsftp-server-1.0.0.jar /app/app.jar
+# ACL bootstrap script.
+COPY scripts/acl-setup.sh /usr/local/bin/acl-setup.sh
+RUN chmod 0755 /usr/local/bin/acl-setup.sh
+
+# Writable mount points; owned by the service user. /tmp is a tmpfs at runtime.
+RUN mkdir -p /data/storage /certs /app \
+    && chown -R lsftp:lsftp /data /certs /app
+
+USER lsftp
+WORKDIR /app
+
+EXPOSE 8443
+
+# Idempotent ACL setup, then start the JVM as lsftp. java.io.tmpdir -> /tmp
+# (tmpfs) so the read-only root filesystem never blocks temp writes.
+ENTRYPOINT ["/bin/sh", "-c", "/usr/local/bin/acl-setup.sh && exec java -Djava.io.tmpdir=/tmp -jar /app/app.jar"]
