@@ -40,24 +40,26 @@ mkdir -p "$SEED_DIR"
 if [ ! -f "$SEED_DIR/$FILE_NAME" ]; then
   openssl rand -out "$SEED_DIR/$FILE_NAME" 1572864
 fi
-docker run --rm -v lsftp_client-a-data:/data -v "$SEED_DIR":/seed:ro alpine:3.20 \
-  sh -c "cp /seed/$FILE_NAME /data/$FILE_NAME"
+MSYS_NO_PATHCONV=1 docker run --rm -i -v lsftp_client-a-data:/data alpine:3.20 \
+  sh -c "cat > /data/$FILE_NAME && chown -R 10001:10001 /data" < "$SEED_DIR/$FILE_NAME"
 
-echo "== [4/6] client-a: register/login/upload/ls =="
-OUT=$(printf 'register %s %s\nlogin %s %s\nupload /data/%s\nls\nexit\n' \
+echo "== [4/6] client-a: register/login/upload (exit waits for completion) =="
+printf 'register %s %s\nlogin %s %s\nupload /data/%s\ntasks\nexit\n' \
   "$USER" "$PASS" "$USER" "$PASS" "$FILE_NAME" \
+  | docker compose run --rm -T client-a 2>&1
+
+echo "== [5/6] client-a: ls -> fileId, then download =="
+OUT=$(printf 'login %s %s\nls\nexit\n' "$USER" "$PASS" \
   | docker compose run --rm -T client-a 2>&1)
 echo "$OUT"
 FILE_ID=$(echo "$OUT" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
 [ -n "$FILE_ID" ] || { echo "FAIL: no fileId in catalog"; exit 1; }
 echo "uploaded fileId=$FILE_ID"
-
-echo "== [5/6] client-a: download to /data/out =="
-printf 'login %s %s\ndownload %s /data/out\nexit\n' "$USER" "$PASS" "$FILE_ID" \
+printf 'login %s %s\ndownload %s /data/out\ntasks\nexit\n' "$USER" "$PASS" "$FILE_ID" \
   | docker compose run --rm -T client-a 2>&1
 
 echo "== [6/6] SHA-256 compare =="
-ACTUAL=$(docker run --rm -v lsftp_client-a-data:/data alpine:3.20 \
+ACTUAL=$(MSYS_NO_PATHCONV=1 docker run --rm -v lsftp_client-a-data:/data alpine:3.20 \
   sha256sum "/data/out/$FILE_NAME" | awk '{print $1}')
 echo "expected: $EXPECT_SHA"
 echo "actual:   $ACTUAL"
