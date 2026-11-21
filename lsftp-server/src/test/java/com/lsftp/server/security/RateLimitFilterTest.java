@@ -207,4 +207,28 @@ class RateLimitFilterTest {
         assertThat(send(null, "10.1.0.11", null, 60)).isEqualTo(60);
         assertThat(send(null, "10.1.0.11", null, 1)).isZero();
     }
+
+    @Test
+    void pathParametersAndEncodedUrisCannotBypassTheLoginLimit() throws Exception {
+        assertThat(send(MessageType.LOGIN_REQUEST.code(), "10.1.0.12", null, 5)).isEqualTo(5);
+
+        // ";jsessionid=..." path parameter: Spring MVC still routes this to the frame endpoint,
+        // so the filter must recognise it and enforce the exhausted LOGIN_IP bucket.
+        MockHttpServletRequest withParam = frameRequest(MessageType.LOGIN_REQUEST.code(), "10.1.0.12");
+        withParam.setRequestURI(Protocol.FRAME_ENDPOINT + ";jsessionid=abc");
+        MockHttpServletResponse paramResponse = new MockHttpServletResponse();
+        MockFilterChain paramChain = new MockFilterChain();
+        filter.doFilter(withParam, paramResponse, paramChain);
+        assertThat(paramChain.getRequest()).isNull();
+        assertThat(paramResponse.getStatus()).isEqualTo(429);
+
+        // percent-encoded path: /lsftp/v1/%66rame decodes to /lsftp/v1/frame
+        MockHttpServletRequest encoded = frameRequest(MessageType.LOGIN_REQUEST.code(), "10.1.0.12");
+        encoded.setRequestURI("/lsftp/v1/%66rame");
+        MockHttpServletResponse encodedResponse = new MockHttpServletResponse();
+        MockFilterChain encodedChain = new MockFilterChain();
+        filter.doFilter(encoded, encodedResponse, encodedChain);
+        assertThat(encodedChain.getRequest()).isNull();
+        assertThat(encodedResponse.getStatus()).isEqualTo(429);
+    }
 }

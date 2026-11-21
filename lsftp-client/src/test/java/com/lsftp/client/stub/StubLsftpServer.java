@@ -113,6 +113,8 @@ public final class StubLsftpServer implements AutoCloseable {
     public volatile long truncateDownloadAfterBytes = -1;
     /** 指定偏移的分块返回一次 5001，随后自动恢复（验证断点续传）。 */
     public volatile long failChunkAtOffset = -1;
+    /** 所有分块已收齐后 UPLOAD_COMPLETE 失败一次 5001（验证 offset==size 的续传收尾）。 */
+    public volatile boolean failCompleteOnce;
     /** 分块响应里谎报 receivedOffset（验证客户端偏移校验）。 */
     public volatile boolean lieAboutChunkOffset;
     /** 对指定消息类型强制返回错误帧。 */
@@ -414,6 +416,11 @@ public final class StubLsftpServer implements AutoCloseable {
         Upload u = uploads.get(req.uploadId());
         if (u == null || !u.owner.equals(session.username)) {
             error(ex, ErrorCode.NOT_FOUND, "no such upload");
+            return;
+        }
+        if (failCompleteOnce) {
+            failCompleteOnce = false;
+            error(ex, ErrorCode.INTERNAL, "stub dropped complete");
             return;
         }
         byte[] data = u.data.toByteArray();

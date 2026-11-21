@@ -3,50 +3,116 @@
 <head th:replace="~{fragments/layout :: head('LSFTP · 登录')}"></head>
 <body class="login-body">
 
-<main class="login-card panel">
-    <div class="login-brand">
-        <h1>LSFTP</h1>
-        <p class="muted">安全文件传输系统 · 实验 1B</p>
-    </div>
+<th:block th:replace="~{fragments/layout :: bg}"></th:block>
 
-    <div class="tabs" role="tablist">
-        <button id="tab-login" class="tab active" type="button" role="tab">登录</button>
-        <button id="tab-register" class="tab" type="button" role="tab">注册</button>
-    </div>
+<main class="login-shell">
+    <!-- 左：品牌英雄区 -->
+    <section class="login-hero reveal">
+        <div class="hero-emblem"><svg class="ico"><use href="#i-shield"/></svg></div>
+        <div class="hero-word">LSFTP</div>
+        <p class="hero-tag">安全文件传输系统</p>
+        <p class="hero-desc">基于自定义 LSFTP 应用层协议，在双向 TLS 加密通道上完成文件的分块传输、断点续传与端到端完整性校验。</p>
+        <div class="hero-feats">
+            <div class="hero-feat">
+                <span class="hero-feat-ico"><svg class="ico"><use href="#i-lock"/></svg></span>
+                <span class="hero-feat-text"><b>mTLS 双向认证</b><span>TLS 1.3 · X.509 证书 · 自建 CA</span></span>
+            </div>
+            <div class="hero-feat">
+                <span class="hero-feat-ico"><svg class="ico"><use href="#i-shield"/></svg></span>
+                <span class="hero-feat-text"><b>AES-256-GCM 静态加密</b><span>每文件独立 DEK · 主密钥信封封装</span></span>
+            </div>
+            <div class="hero-feat">
+                <span class="hero-feat-ico"><svg class="ico"><use href="#i-hash"/></svg></span>
+                <span class="hero-feat-text"><b>SHA-256 完整性校验</b><span>整文件 + 逐分块双重摘要验证</span></span>
+            </div>
+            <div class="hero-feat">
+                <span class="hero-feat-ico"><svg class="ico"><use href="#i-bolt"/></svg></span>
+                <span class="hero-feat-text"><b>防重放 · 限流 · 审计</b><span>单调序列号 + 时间窗 · 令牌桶 · 全量审计</span></span>
+            </div>
+        </div>
+        <p class="hero-foot">软件与系统安全 · 实验 1B · 防御性安全系统</p>
+    </section>
 
-    <form id="login-form" class="stack" autocomplete="off">
-        <label class="field">
-            <span>用户名</span>
-            <input id="login-username" name="username" type="text" required
-                   pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
-        </label>
-        <label class="field">
-            <span>密码</span>
-            <input id="login-password" name="password" type="password" required placeholder="请输入密码">
-        </label>
-        <button class="btn primary block" type="submit">登录</button>
-    </form>
+    <!-- 右：玻璃认证卡 -->
+    <section class="login-card panel reveal">
+        <div class="login-card-head">
+            <h2>访问安全控制台</h2>
+            <p class="muted">登录或注册以管理你的加密文件</p>
+        </div>
 
-    <form id="register-form" class="stack" autocomplete="off" hidden>
-        <label class="field">
-            <span>用户名</span>
-            <input id="register-username" name="username" type="text" required
-                   pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
-        </label>
-        <label class="field">
-            <span>密码</span>
-            <input id="register-password" name="password" type="password" required minlength="8"
-                   placeholder="至少 8 位，须含字母和数字">
-        </label>
-        <label class="field">
-            <span>确认密码</span>
-            <input id="register-confirm" name="confirm" type="password" required minlength="8"
-                   placeholder="再次输入密码">
-        </label>
-        <button class="btn primary block" type="submit">注册</button>
-    </form>
+        <div class="tabs" role="tablist">
+            <button id="tab-login" class="tab active" type="button" role="tab">登录</button>
+            <button id="tab-register" class="tab" type="button" role="tab">注册</button>
+        </div>
 
-    <p class="muted small login-note">会话令牌仅保存在本浏览器 sessionStorage；所有请求经 LSFTP 协议帧端点加密传输。</p>
+        <form id="login-form" class="stack" autocomplete="off">
+            <label class="field">
+                <span>用户名</span>
+                <span class="field-input">
+                    <svg class="ico"><use href="#i-user"/></svg>
+                    <input id="login-username" name="username" type="text" required
+                           pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
+                </span>
+            </label>
+            <label class="field">
+                <span>密码</span>
+                <span class="field-input">
+                    <svg class="ico"><use href="#i-lock"/></svg>
+                    <input id="login-password" name="password" type="password" required class="has-toggle" placeholder="请输入密码">
+                    <button class="pw-toggle" type="button" data-toggle="login-password" aria-label="显示或隐藏密码">
+                        <svg class="ico"><use href="#i-eye"/></svg>
+                    </button>
+                </span>
+            </label>
+            <button class="btn primary block btn-lg" type="submit">
+                <svg class="ico"><use href="#i-shield"/></svg>登录
+            </button>
+        </form>
+
+        <form id="register-form" class="stack" autocomplete="off" hidden>
+            <label class="field">
+                <span>用户名</span>
+                <span class="field-input">
+                    <svg class="ico"><use href="#i-user"/></svg>
+                    <input id="register-username" name="username" type="text" required
+                           pattern="[a-zA-Z0-9_]{3,32}" placeholder="3-32 位字母 / 数字 / 下划线">
+                </span>
+            </label>
+            <label class="field">
+                <span>密码</span>
+                <span class="field-input">
+                    <svg class="ico"><use href="#i-lock"/></svg>
+                    <input id="register-password" name="password" type="password" required minlength="8" class="has-toggle"
+                           placeholder="至少 8 位，须含字母和数字">
+                    <button class="pw-toggle" type="button" data-toggle="register-password" aria-label="显示或隐藏密码">
+                        <svg class="ico"><use href="#i-eye"/></svg>
+                    </button>
+                </span>
+            </label>
+            <div class="strength" id="pw-strength" data-level="0">
+                <div class="strength-bars"><i></i><i></i><i></i><i></i></div>
+                <span class="strength-text" id="pw-strength-text">密码强度：待输入</span>
+            </div>
+            <label class="field">
+                <span>确认密码</span>
+                <span class="field-input">
+                    <svg class="ico"><use href="#i-lock"/></svg>
+                    <input id="register-confirm" name="confirm" type="password" required minlength="8" class="has-toggle"
+                           placeholder="再次输入密码">
+                    <button class="pw-toggle" type="button" data-toggle="register-confirm" aria-label="显示或隐藏密码">
+                        <svg class="ico"><use href="#i-eye"/></svg>
+                    </button>
+                </span>
+            </label>
+            <button class="btn primary block btn-lg" type="submit">
+                <svg class="ico"><use href="#i-key"/></svg>创建账号
+            </button>
+        </form>
+
+        <p class="muted login-note">
+            <svg class="ico"><use href="#i-lock"/></svg>会话令牌仅保存在本浏览器 sessionStorage；所有请求经 LSFTP 协议帧端点加密传输。
+        </p>
+    </section>
 </main>
 
 <div th:replace="~{fragments/layout :: toasts}"></div>

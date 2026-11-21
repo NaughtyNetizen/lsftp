@@ -94,6 +94,8 @@ public class TransferService {
     private final Map<Long, Semaphore> downloadSlots = new ConcurrentHashMap<>();
     /** uploadId -> owning userId of tasks holding an upload permit (exactly-once release). */
     private final Map<String, Long> heldUploads = new ConcurrentHashMap<>();
+    /** Serializes COMPLETE per upload so the ACTIVE check and the commit are one atomic step. */
+    private final Map<String, Object> completeLocks = new ConcurrentHashMap<>();
 
     public TransferService(FileMetaRepository fileMetaRepository,
                            TransferTaskRepository transferTaskRepository,
@@ -219,13 +221,23 @@ public class TransferService {
     }
 
     public UploadCompleteResponse uploadComplete(SessionContext ctx, String uploadId, String ip) {
-        TransferTask task = requireOwnedActiveUpload(ctx, uploadId, ip);
-        if (task.getReceivedOffset() != task.getTotalSize()) {
-            throw new LsftpException(ErrorCode.BAD_REQUEST,
-                    "upload incomplete: received " + task.getReceivedOffset() + " of " + task.getTotalSize());
+        requireUuid(uploadId);
+        Object lock = completeLocks.computeIfAbsent(uploadId, key -> new Object());
+        synchronized (lock) {
+            try {
+                TransferTask task = requireOwnedActiveUpload(ctx, uploadId, ip);
+                if (task.getReceivedOffset() != task.getTotalSize()) {
+                    throw new LsftpException(ErrorCode.BAD_REQUEST,
+                            "upload incomplete: received " + task.getReceivedOffset() + " of " + task.getTotalSize());
+                }
+                // heavy verification + encryption + commit runs on the bounded transfer pool
+                return executor.call(() -> commitUpload(ctx, task, ip));
+            } finally {
+                // safe to drop: after the first commit the task is terminal, so any later
+                // COMPLETE fails the ACTIVE check regardless of which lock instance it holds
+                completeLocks.remove(uploadId, lock);
+            }
         }
-        // heavy verification + encryption + commit runs on the bounded transfer pool
-        return executor.call(() -> commitUpload(ctx, task, ip));
     }
 
     private UploadCompleteResponse commitUpload(SessionContext ctx, TransferTask task, String ip) {

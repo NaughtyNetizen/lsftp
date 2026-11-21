@@ -1,37 +1,50 @@
 <!DOCTYPE html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('LSFTP · 审计日志')}"></head>
-<body>
+<body class="app-body">
 
+<th:block th:replace="~{fragments/layout :: bg}"></th:block>
 <nav th:replace="~{fragments/layout :: nav('audit')}"></nav>
 
 <main class="container">
-    <header class="page-head">
+    <header class="page-head reveal">
         <div>
+            <span class="eyebrow">安全审计</span>
             <h2>审计日志</h2>
-            <p class="muted small">最近 200 条安全审计记录（仅 ADMIN 可见数据）</p>
+            <p class="muted small">最近 200 条安全审计记录（仅 ADMIN 可见数据）· 认证 / 传输 / 越权 / 重放 / 限流全量留痕</p>
         </div>
         <div class="toolbar">
-            <button id="audit-refresh-btn" class="btn ghost" type="button">刷新</button>
+            <button id="audit-refresh-btn" class="btn ghost" type="button">
+                <svg class="ico"><use href="#i-refresh"/></svg>刷新
+            </button>
         </div>
     </header>
 
-    <section class="panel">
-        <table class="table" id="audit-table">
-            <thead>
-            <tr>
-                <th class="col-time">时间</th>
-                <th class="col-uid">用户 ID</th>
-                <th class="col-ip">IP</th>
-                <th class="col-event">事件</th>
-                <th class="col-detail">详情</th>
-                <th class="col-result">结果</th>
-            </tr>
-            </thead>
-            <tbody id="audit-tbody">
-            <tr class="empty-row"><td colspan="6">加载中…</td></tr>
-            </tbody>
-        </table>
+    <section class="panel reveal">
+        <div class="filterbar">
+            <div class="search">
+                <svg class="ico"><use href="#i-search"/></svg>
+                <input id="audit-search" type="search" placeholder="搜索事件 / IP / 详情…" aria-label="搜索审计记录">
+            </div>
+            <span class="filter-meta" id="audit-count"></span>
+        </div>
+        <div class="table-wrap">
+            <table class="table" id="audit-table">
+                <thead>
+                <tr>
+                    <th class="col-time">时间</th>
+                    <th class="col-uid">用户 ID</th>
+                    <th class="col-ip">IP</th>
+                    <th class="col-event">事件</th>
+                    <th class="col-detail">详情</th>
+                    <th class="col-result">结果</th>
+                </tr>
+                </thead>
+                <tbody id="audit-tbody">
+                <tr class="empty-row"><td colspan="6"><div class="empty"><span class="empty-ico"><svg class="ico"><use href="#i-audit"/></svg></span><span class="empty-title">加载中…</span></div></td></tr>
+                </tbody>
+            </table>
+        </div>
     </section>
 </main>
 

@@ -10,4 +10,7 @@ import java.util.List;
 public interface SessionTokenRepository extends JpaRepository<SessionToken, String> {
 
     List<SessionToken> findByUserId(@Param("userId") Long userId);
+
+    /** Revokes every session of an account (used when lockout triggers). */
+    void deleteByUserId(@Param("userId") Long userId);
 }

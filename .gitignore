@@ -6,7 +6,9 @@ target/
 *.iml
 .vscode/
 .DS_Store
-storage/
+# Root-relative: an unanchored "storage/" also matches the Java package
+# com/lsftp/server/storage/, hiding StorageService.java from git.
+/storage/
 certs/
 *.p12
 *.pem

@@ -31,7 +31,9 @@ import java.util.Optional;
  * <ul>
  *   <li>usernames/passwords validated with the shared whitelist {@link Validators};</li>
  *   <li>passwords stored as BCrypt hashes (strength 12, see SecurityConfig);</li>
- *   <li>5 consecutive failures lock the account for 15 minutes (error 4231);</li>
+ *   <li>5 consecutive failures lock the account for 15 minutes (error 4231) and revoke all its
+ *       sessions; the failure counter is updated under a pessimistic row lock so concurrent
+ *       logins cannot race past the limit;</li>
  *   <li>login issues a 256 bit {@link SecureRandom} token (Base64URL, no padding); only its
  *       SHA-256 hex digest is persisted, so a database leak yields no usable tokens;</li>
  *   <li>sessions expire after 30 minutes and slide on every authenticated frame;</li>
@@ -96,7 +98,7 @@ public class AuthService {
         String password = request == null ? null : request.password();
 
         Optional<UserAccount> found = username == null
-                ? Optional.empty() : userRepository.findByUsername(username);
+                ? Optional.empty() : userRepository.findForUpdateByUsername(username);
         if (found.isEmpty()) {
             // identical error for unknown user and wrong password: no account enumeration
             auditService.log(null, ip, AuditService.LOGIN_FAIL, "unknown username", false);
@@ -118,6 +120,10 @@ public class AuthService {
             user.setFailedAttempts(failures);
             if (failures >= MAX_FAILED_ATTEMPTS) {
                 user.setLockedUntil(now.plus(LOCK_DURATION));
+                // a locked account must not keep usable sessions obtained before the lockout
+                sessionRepository.deleteByUserId(user.getId());
+                auditService.log(user.getId(), ip, AuditService.LOCKED,
+                        "locked after " + failures + " failures, sessions revoked", false);
             }
             userRepository.save(user);
             auditService.log(user.getId(), ip, AuditService.LOGIN_FAIL,

@@ -254,7 +254,9 @@ public final class LsftpClient implements AutoCloseable {
         if (uploadId == null || uploadId.isBlank()) {
             throw new IOException("server returned no uploadId");
         }
-        if (offset < 0 || offset > size || offset % Protocol.CHUNK_SIZE != 0) {
+        // offset == size 表示服务端已收齐全部字节（上次 COMPLETE 失败），直接收尾；
+        // 其余偏移必须块对齐，否则无法从 chunk 边界续传
+        if (offset < 0 || offset > size || (offset != size && offset % Protocol.CHUNK_SIZE != 0)) {
             throw new IOException("server returned invalid resume offset " + offset + " for size " + size);
         }
         progress.accept(offset);

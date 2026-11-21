@@ -198,6 +198,32 @@ class LsftpClientUploadTest {
     }
 
     @Test
+    void resumeWithAllBytesReceivedSendsNoChunksAndCompletes() throws IOException {
+        int size = Protocol.CHUNK_SIZE + 500; // 非块对齐：最后一块是残块
+        Path p = file("stuck.bin", size);
+        byte[] data = Files.readAllBytes(p);
+
+        // 所有分块已收齐，但 COMPLETE 失败一次：服务端 receivedOffset == size（非对齐）
+        stub.failCompleteOnce = true;
+        assertThrows(LsftpServerException.class, () -> client.upload(p));
+        assertEquals(1, stub.pendingUploadCount());
+
+        // 重传：RESUME_QUERY 返回 offset==size，客户端必须直接收尾而不是拒绝偏移
+        int beforeRetry = stub.requests().size();
+        UploadCompleteResponse done = client.upload(p);
+        assertEquals(size, done.size());
+        assertEquals(Hashing.sha256Hex(data), done.sha256());
+        assertArrayEquals(data, stub.file(done.fileId()).data());
+
+        List<StubLsftpServer.RecordedRequest> retryChunks = stub.requests().subList(beforeRetry, stub.requests().size())
+                .stream()
+                .filter(r -> MessageType.UPLOAD_CHUNK.code().equals(r.type()))
+                .toList();
+        assertTrue(retryChunks.isEmpty(), "all bytes already received: no chunk may be resent");
+        assertEquals(0, stub.pendingUploadCount());
+    }
+
+    @Test
     void invalidFileNameIsRejectedBeforeAnyRequest() throws IOException {
         Path p = file("..txt", 10);
         long before = stub.requests().size();

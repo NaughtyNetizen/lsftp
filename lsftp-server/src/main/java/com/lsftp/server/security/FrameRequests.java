@@ -3,9 +3,17 @@ package com.lsftp.server.security;
 import com.lsftp.common.protocol.MessageType;
 import com.lsftp.common.protocol.Protocol;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.util.UrlPathHelper;
 
 /** Shared helpers for the LSFTP frame endpoint filters. */
 final class FrameRequests {
+
+    /**
+     * Must normalize exactly like Spring MVC routing (URL-decode, strip ";..." path parameters,
+     * remove the context path): a raw getRequestURI() comparison lets /lsftp/v1/frame;x or
+     * /lsftp/v1/%66rame slip past the filters while MVC still dispatches them to the endpoint.
+     */
+    private static final UrlPathHelper PATH_HELPER = new UrlPathHelper();
 
     private FrameRequests() {
     }
@@ -25,13 +33,7 @@ final class FrameRequests {
     }
 
     private static String pathOf(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        if (uri == null) {
-            return null;
-        }
-        String contextPath = request.getContextPath();
-        return (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
-                ? uri.substring(contextPath.length()) : uri;
+        return PATH_HELPER.getPathWithinApplication(request);
     }
 
     /**

@@ -1,0 +1,16 @@
+# Build context hygiene: keep Maven sources + scripts, exclude VCS, secrets,
+# local build output and e2e scratch so the daemon context stays small and
+# no credentials/certs are sent into the image build.
+.git
+.gitignore
+.env
+.env.example
+.e2e
+.e2e;C
+docs
+**/target
+**/*.iml
+.idea
+.vscode
+node_modules
+*.log

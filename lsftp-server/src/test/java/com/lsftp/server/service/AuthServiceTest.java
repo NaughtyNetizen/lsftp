@@ -25,8 +25,14 @@ import org.springframework.test.context.ActiveProfiles;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -333,6 +339,56 @@ class AuthServiceTest {
         List<AuditEntry> entries = auditRepository.findByEvent(AuditService.LOGOUT);
         assertThat(entries).hasSize(1);
         assertThat(entries.get(0).isSuccess()).isFalse();
+    }
+
+    @Test
+    void concurrentWrongPasswordsStillLockAfterExactlyFiveFailures() throws Exception {
+        register("concurrent");
+
+        int threads = 8;
+        CyclicBarrier barrier = new CyclicBarrier(threads);
+        List<Future<ErrorCode>> futures = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    try {
+                        authService.login(new LoginRequest("concurrent", "WrongPass1"), IP);
+                        return null; // a wrong password must never succeed
+                    } catch (LsftpException e) {
+                        return e.getErrorCode();
+                    }
+                }));
+            }
+            List<ErrorCode> codes = new ArrayList<>();
+            for (Future<ErrorCode> f : futures) {
+                codes.add(f.get(60, TimeUnit.SECONDS));
+            }
+
+            UserAccount user = userRepository.findByUsername("concurrent").orElseThrow();
+            assertThat(user.getFailedAttempts()).isEqualTo(AuthService.MAX_FAILED_ATTEMPTS);
+            assertThat(user.getLockedUntil()).isNotNull();
+            assertThat(codes).doesNotContainNull();
+            assertThat(codes).contains(ErrorCode.LOCKED);
+        }
+    }
+
+    @Test
+    void lockingTheAccountRevokesAllExistingSessions() {
+        register("revoked");
+        String first = login("revoked").token();
+        String second = login("revoked").token();
+        assertThat(sessionRepository.findAll()).hasSize(2);
+
+        for (int i = 0; i < 5; i++) {
+            catchLsftp(() -> authService.login(new LoginRequest("revoked", "WrongPass1"), IP));
+        }
+
+        assertThat(sessionRepository.findAll()).isEmpty();
+        assertThat(catchLsftp(() -> authService.authenticate(first, IP)).getErrorCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED);
+        assertThat(catchLsftp(() -> authService.authenticate(second, IP)).getErrorCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED);
     }
 
     @Test

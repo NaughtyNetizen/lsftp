@@ -325,9 +325,68 @@ window.LSFTP = (function () {
         }[c]));
     }
 
+    // ---------------- 视觉辅助（仅渲染层，不影响协议） ----------------
+
+    function fileKind(name) {
+        const ext = String(name).split('.').pop().toLowerCase();
+        if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico'].includes(ext)) return 'image';
+        if (['zip', 'tar', 'gz', 'tgz', 'rar', '7z', 'bz2'].includes(ext)) return 'archive';
+        if (['pdf', 'doc', 'docx', 'txt', 'md', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'rtf'].includes(ext)) return 'doc';
+        if (['js', 'ts', 'java', 'py', 'c', 'cpp', 'h', 'go', 'rs', 'html', 'css', 'json', 'xml', 'sh', 'yml', 'yaml'].includes(ext)) return 'code';
+        return 'file';
+    }
+
+    function fileIcon(name) {
+        const kind = fileKind(name);
+        const id = { image: 'i-image', archive: 'i-archive', doc: 'i-doc', code: 'i-code', file: 'i-file' }[kind];
+        return { kind: kind, svg: '<svg class="ico"><use href="#' + id + '"/></svg>' };
+    }
+
+    function setStat(id, value) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const s = String(value);
+        if (el.textContent !== s) {
+            el.textContent = s;
+            el.classList.remove('bump');
+            void el.offsetWidth;
+            el.classList.add('bump');
+        }
+    }
+
+    const EVENT_CLASS = {
+        LOGIN_FAIL: 'fail', LOCKED: 'fail', AUTH_FAIL: 'fail', REPLAY: 'fail', FORBIDDEN: 'fail',
+        TRAVERSAL: 'fail', INTEGRITY_FAIL: 'fail', INTERNAL_ERROR: 'fail',
+        RATE_LIMITED: 'warn', QUOTA_EXCEEDED: 'warn',
+        REGISTER: 'info', LOGIN_SUCCESS: 'info', LOGOUT: 'info',
+        UPLOAD_INIT: 'violet', UPLOAD_CHUNK: 'violet', UPLOAD_COMPLETE: 'violet',
+        RESUME_QUERY: 'violet', DOWNLOAD: 'violet', DELETE: 'violet'
+    };
+
+    function eventBadge(event) {
+        const e = String(event == null ? '' : event);
+        const cls = EVENT_CLASS[e] ? ' ' + EVENT_CLASS[e] : '';
+        return '<span class="badge' + cls + '">' + escapeHtml(e) + '</span>';
+    }
+
+    function emptyRow(colspan, icon, title, sub) {
+        return '<tr class="empty-row"><td colspan="' + colspan + '"><div class="empty">' +
+            '<span class="empty-ico"><svg class="ico"><use href="#' + icon + '"/></svg></span>' +
+            '<span class="empty-title">' + escapeHtml(title) + '</span>' +
+            (sub ? '<span class="empty-sub">' + escapeHtml(sub) + '</span>' : '') +
+            '</div></td></tr>';
+    }
+
     function initNav() {
         const nameEl = document.getElementById('nav-username');
-        if (nameEl) nameEl.textContent = username() + (role() ? ' · ' + role() : '');
+        if (nameEl) nameEl.textContent = username() || '未登录';
+        const roleEl = document.getElementById('nav-role');
+        if (roleEl) {
+            roleEl.textContent = role() === 'ADMIN' ? '管理员 · ADMIN' : '成员 · USER';
+            roleEl.classList.toggle('is-admin', role() === 'ADMIN');
+        }
+        const avatarEl = document.getElementById('nav-avatar');
+        if (avatarEl) avatarEl.textContent = (username() || '·').trim().charAt(0).toUpperCase() || '·';
         const auditLink = document.getElementById('nav-audit');
         if (auditLink && role() === 'ADMIN') auditLink.hidden = false;
         const logoutBtn = document.getElementById('logout-btn');
@@ -411,21 +470,28 @@ window.LSFTP = (function () {
         }
 
         function render() {
+            const total = entries.reduce((s, f) => s + (f.size || 0), 0);
+            setStat('stat-count', entries.length);
+            setStat('stat-size', formatSize(total));
             if (!entries.length) {
-                tbody.innerHTML = '<tr class="empty-row"><td colspan="5">暂无文件，点击右上角「上传文件」开始</td></tr>';
+                tbody.innerHTML = emptyRow(5, 'i-inbox', '暂无文件', '点击右上角「上传文件」开始，支持多文件并发上传与断点续传');
                 return;
             }
-            tbody.innerHTML = entries.map((f, i) =>
-                '<tr>' +
-                '<td><a class="file-link truncate" data-idx="' + i + '" title="' + escapeHtml(f.filename) + '">' + escapeHtml(f.filename) + '</a></td>' +
-                '<td>' + formatSize(f.size) + '</td>' +
-                '<td class="mono" title="' + escapeHtml(f.sha256) + '">' + escapeHtml(f.sha256.slice(0, 16)) + '…</td>' +
-                '<td class="muted small">' + formatTime(f.createdAt) + '</td>' +
-                '<td><div class="row-actions">' +
-                '<button class="btn ghost" data-download="' + i + '" type="button">下载</button>' +
-                '<button class="btn danger" data-delete="' + i + '" type="button">删除</button>' +
-                '</div></td>' +
-                '</tr>').join('');
+            tbody.innerHTML = entries.map((f, i) => {
+                const ic = fileIcon(f.filename);
+                return '<tr>' +
+                    '<td><div class="cell-file"><span class="file-ico k-' + ic.kind + '">' + ic.svg + '</span>' +
+                    '<a class="file-link truncate" data-idx="' + i + '" title="' + escapeHtml(f.filename) + '">' + escapeHtml(f.filename) + '</a></div></td>' +
+                    '<td class="num">' + formatSize(f.size) + '</td>' +
+                    '<td><div class="cell-hash"><span class="mono truncate" title="' + escapeHtml(f.sha256) + '">' + escapeHtml(f.sha256.slice(0, 16)) + '…</span>' +
+                    '<button class="icon-btn" type="button" data-copy="' + escapeHtml(f.sha256) + '" title="复制完整 SHA-256"><svg class="ico"><use href="#i-copy"/></svg></button></div></td>' +
+                    '<td class="muted small">' + formatTime(f.createdAt) + '</td>' +
+                    '<td><div class="row-actions">' +
+                    '<button class="btn ghost" data-download="' + i + '" type="button"><svg class="ico"><use href="#i-download"/></svg>下载</button>' +
+                    '<button class="btn danger" data-delete="' + i + '" type="button"><svg class="ico"><use href="#i-trash"/></svg>删除</button>' +
+                    '</div></td>' +
+                    '</tr>';
+            }).join('');
         }
 
         // ---- 详情抽屉（主从布局） ----
@@ -433,6 +499,9 @@ window.LSFTP = (function () {
         const drawerOverlay = document.getElementById('drawer-overlay');
 
         function openDrawer(f) {
+            const ic = fileIcon(f.filename);
+            const icoEl = document.getElementById('detail-ico');
+            if (icoEl) { icoEl.className = 'file-ico k-' + ic.kind; icoEl.innerHTML = ic.svg; }
             document.getElementById('detail-name').textContent = f.filename;
             document.getElementById('detail-size').textContent = formatSize(f.size) + '（' + f.size + ' 字节）';
             document.getElementById('detail-sha').textContent = f.sha256;
@@ -518,11 +587,22 @@ window.LSFTP = (function () {
 
         function render() {
             const tasks = loadTasks();
+            const running = tasks.filter(t => t.status === 'running').length;
+            const done = tasks.filter(t => t.status === 'completed').length;
+            const failed = tasks.filter(t => t.status === 'failed').length;
+            setStat('task-active', running);
+            setStat('task-done', done);
+            setStat('task-failed', failed);
+            setStat('task-total', tasks.length);
+            setStat('chip-all', tasks.length);
+            setStat('chip-running', running);
+            setStat('chip-completed', done);
+            setStat('chip-failed', failed);
             const json = JSON.stringify(tasks);
             if (json === lastJson) return;
             lastJson = json;
             if (!tasks.length) {
-                tbody.innerHTML = '<tr class="empty-row"><td colspan="5">暂无传输任务</td></tr>';
+                tbody.innerHTML = emptyRow(5, 'i-transfer', '暂无传输任务', '在文件页发起上传或下载后，这里会实时显示分块进度与完整性校验');
                 return;
             }
             tbody.innerHTML = tasks.slice().reverse().map(t => {
@@ -531,9 +611,12 @@ window.LSFTP = (function () {
                     : t.status === 'failed' ? '<span class="badge fail">失败</span>'
                     : '<span class="badge run">进行中</span>';
                 const fillClass = t.status === 'completed' ? 'done' : t.status === 'failed' ? 'failed' : '';
-                return '<tr>' +
+                const up = t.dir === 'upload';
+                const dirHtml = '<span class="dir ' + (up ? 'up' : 'down') + '"><svg class="ico"><use href="#' +
+                    (up ? 'i-arrow-up' : 'i-arrow-down') + '"/></svg>' + (up ? '上传' : '下载') + '</span>';
+                return '<tr data-status="' + t.status + '">' +
                     '<td><span class="truncate" title="' + escapeHtml(t.name) + '">' + escapeHtml(t.name) + '</span></td>' +
-                    '<td>' + (t.dir === 'upload' ? '上传' : '下载') + '</td>' +
+                    '<td>' + dirHtml + '</td>' +
                     '<td><div class="progress"><div class="progress-track">' +
                     '<div class="progress-fill ' + fillClass + '" style="width:' + pct + '%"></div>' +
                     '</div><span class="progress-text">' + pct + '%</span></div></td>' +
@@ -567,13 +650,13 @@ window.LSFTP = (function () {
                     return;
                 }
                 if (resp.status === 403) {
-                    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">仅管理员（ADMIN）可查看审计数据</td></tr>';
+                    tbody.innerHTML = emptyRow(6, 'i-lock', '仅管理员可见', '审计日志需要 ADMIN 角色，当前账号无访问权限');
                     return;
                 }
                 if (!resp.ok) throw new Error('HTTP ' + resp.status);
                 const rows = await resp.json();
                 if (!rows.length) {
-                    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">暂无审计记录</td></tr>';
+                    tbody.innerHTML = emptyRow(6, 'i-audit', '暂无审计记录', '登录、上传、下载、越权与重放等安全事件都会在此留痕');
                     return;
                 }
                 tbody.innerHTML = rows.map(r =>
@@ -581,7 +664,7 @@ window.LSFTP = (function () {
                     '<td class="muted small">' + formatTime(r.ts) + '</td>' +
                     '<td>' + (r.userId == null ? '—' : r.userId) + '</td>' +
                     '<td class="mono">' + escapeHtml(r.ip || '—') + '</td>' +
-                    '<td><span class="badge">' + escapeHtml(r.event) + '</span></td>' +
+                    '<td>' + eventBadge(r.event) + '</td>' +
                     '<td class="muted small"><span class="truncate" title="' + escapeHtml(r.detail || '') + '">' + escapeHtml(r.detail || '') + '</span></td>' +
                     '<td>' + (r.success ? '<span class="badge ok">成功</span>' : '<span class="badge fail">失败</span>') + '</td>' +
                     '</tr>').join('');

@@ -14,7 +14,6 @@ cd "$(dirname "$0")/.."
 PROJECT_DIR=$(pwd)
 SEED_DIR="$PROJECT_DIR/.e2e"
 FILE_NAME="sample-1.5mb.bin"
-EXPECT_SHA="ff2c39c46270eb53e5282cb196852b8ee985111a54a46c5ba4aa95519faa8f27"
 USER="e2e_alice"
 PASS="E2ePass123"
 
@@ -40,6 +39,9 @@ mkdir -p "$SEED_DIR"
 if [ ! -f "$SEED_DIR/$FILE_NAME" ]; then
   openssl rand -out "$SEED_DIR/$FILE_NAME" 1572864
 fi
+# The seed is random per run, so the expected digest must come from the seed
+# itself rather than a fixed constant.
+EXPECT_SHA=$(sha256sum "$SEED_DIR/$FILE_NAME" | awk '{print $1}')
 MSYS_NO_PATHCONV=1 docker run --rm -i -v lsftp_client-a-data:/data alpine:3.20 \
   sh -c "cat > /data/$FILE_NAME && chown -R 10001:10001 /data" < "$SEED_DIR/$FILE_NAME"
 
