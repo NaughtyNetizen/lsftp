@@ -14,3 +14,14 @@ docs
 .vscode
 node_modules
 *.log
+
+# Local toolchain caches / scratch artifacts that must never enter an image
+.tools
+.trae-html-share-packages
+.screenshots
+report
+lsftp-report
+
+# Attack-suite runtime output (reports, rogue PKI, extracted PEMs)
+attacker/output
+attacker/.certs

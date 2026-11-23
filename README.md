@@ -22,8 +22,8 @@ LSFTP 帧协议通信，承载在 TLS 1.3 + 双向证书（mTLS）之上；文�
 | 数据库 | MySQL 8.4（测试用 H2 MySQL 兼容模式） |
 | 传输安全 | TLS 1.3、mTLS（`client-auth: need`）、自签 CA + PKCS#12 |
 | 密码学 | AES-256-GCM（每文件 DEK + 主密钥包裹）、BCrypt（strength 12）、SHA-256 |
-| 部署 | Docker Compose 五节点、多阶段镜像、非 root + 只读根文件系统 |
-| 测试 | JUnit 5、MockMvc、Mockito，257 项单元/集成测试 |
+| 部署 | Docker Compose 五节点 + `attack` profile、多阶段镜像、非 root + 只读根文件系统 |
+| 测试 | JUnit 5、MockMvc、Mockito，262 项单元/集成测试 |
 
 ## 2. 模块与目录结构
 
@@ -52,16 +52,23 @@ lsftp/
 │       ├── cli/                Main（REPL）、CliOptions（参数/环境变量）
 │       ├── net/                LsftpClient、TlsContexts、HeartbeatDaemon、DownloadListener
 │       └── transfer/           TransferManager（并发任务）、TransferTask
+├── attacker/                   攻击模拟套件（纯 Python 标准库，设计文档 §9）
+│   ├── lsftp_attack/           帧客户端（http.client + ssl）、会话缓存、报告渲染、评测 PKI
+│   ├── suites/                 smoke/mitm/sqli/replay/privesc/traversal/tamper/brute/flood
+│   ├── run_attacks.py          统一入口，输出 attack_report.txt/json
+│   └── output/                 运行期报告目录（.gitignore 排除）
 ├── docker/
 │   ├── Dockerfile.server       多阶段 maven→JRE21，非 root uid 10001，入口执行 ACL 脚本
 │   ├── Dockerfile.client       多阶段构建 CLI fat jar，工作目录 /data
+│   ├── Dockerfile.attacker     python:3.12-alpine + openssl（现场伪造证书）
 │   └── gen-certs.sh            PKI 引导：CA(4096) → server/client-a/client-b(2048) → PKCS#12
 ├── scripts/
 │   ├── dev-build.sh            便携工具链本地全量构建（含测试）
 │   ├── acl-setup.sh            存储目录 chown/chmod 700 + setfacl（User/Group/Mask）
-│   └── e2e-verify.sh           黄金路径端到端验证（注册→登录→上传→下载→SHA-256 比对）
+│   ├── e2e-verify.sh           黄金路径端到端验证（注册→登录→上传→下载→SHA-256 比对）
+│   └── run-attacks.sh/.ps1     拉起服务端并运行攻击套件，打印攻击报告
 ├── docs/superpowers/specs/     实验 1B 设计文档（要求映射、协议规范、威胁模型）
-├── docker-compose.yml          ca / db / server / client-a / client-b
+├── docker-compose.yml          ca / db / server / client-a / client-b（+ profile attack: attacker）
 ├── .env.example                环境变量模板（复制为 .env 后修改密钥）
 └── .dockerignore               构建上下文排除：VCS、密钥、target、临时目录
 ```
@@ -184,15 +191,22 @@ bye
 
 服务端内置 Thymeleaf 页面，浏览器访问 `https://localhost:8443/`（需信任 CA 且持有客户端证书）。
 
-| 路径 | 页面 |
+| 路径 | 页面 / 视图 |
 |---|---|
-| `/` | 文件列表（上传 / 下载 / 删除） |
+| `/` | 传输文件（登录后的默认入口）：选择本地文件发起上传，查看每个任务的独立进度条与 暂停 / 继续 / 删除 / 取消 操作 |
+| `/?view=files` | 文件管理：远端目录、下载、删除、详情 |
 | `/login` | 登录与注册 |
-| `/tasks` | 传输任务进度 |
+| `/tasks` | 传输文件（兼容旧链接，与 `/` 同一视图） |
 | `/admin/audit` | 审计日志（需 ADMIN） |
 
 页面外壳是公开的，**所有数据**都经 `/lsftp/v1/frame` 或 `/admin/api/**` 获取，请求携带
 `LSFTP-Token` 头；服务端无 HTTP Session（`STATELESS`）。
+
+> 认证后的界面由单个 `app.html` 外壳承载「传输文件 / 文件管理 / 审计日志」三个视图，导航通过
+> History API 切换显隐而不重新加载文档，因此上传 / 下载流水线常驻：切到别的页面不会暂停传输，
+> 回来后进度、速度与控制按钮保持可用。只有整页刷新会销毁流水线，此时残留的运行中任务会被
+> 标记为失败（浏览器不允许跨刷新保留本地 File 对象）。「传输文件」主按钮只出现在传输文件视图；
+> 文件管理里的「下载」会生成下载任务并进入同一传输列表。
 
 > 注意：`register` 只会创建 `USER` 角色，系统没有内置管理员引导。需要查看审计页时，
 > 请在数据库中手工提升角色：
@@ -277,7 +291,7 @@ bye
 | 项 | 值 |
 |---|---|
 | Tomcat | maxConnections 200、maxThreads 50、connectionTimeout 20s、keepAliveTimeout 60s |
-| 令牌桶 | 登录 5/min（IP）、通用 60/s（IP）、30/s（用户） |
+| 令牌桶 | 登录 5/min（IP）、通用 240/s（IP）、200/s（用户）；这两个桶只防滥用，实际速度由字节桶决定 |
 | 带宽 | USER 1 MB/s、VIP 10 MB/s、ADMIN 不限（每用户字节令牌桶） |
 | 传输线程池 | 核心 8、最大 16、有界队列 100，拒绝即 4291 |
 | 每用户并发 | 上传 / 下载各 2 |
@@ -323,7 +337,7 @@ ACL 失败不阻塞启动。这是相对 chroot 的轻量隔离替代方案（PD
 
 ## 9. 测试与验证
 
-### 9.1 单元 / 集成测试（257 项）
+### 9.1 单元 / 集成测试（262 项）
 
 ```bash
 sh scripts/dev-build.sh
@@ -332,10 +346,10 @@ sh scripts/dev-build.sh
 | 模块 | 测试数 | 覆盖内容 |
 |---|---|---|
 | `lsftp-common` | 24 | 帧编解码、消息编号、文件名校验、SHA-256 |
-| `lsftp-server` | 151 | 认证/锁定/RBAC/越权/重放/限流/路径穿越/加密/完整性/续传、并发传输、Web UI、审计 API |
-| `lsftp-client` | 82 | CLI 参数、mTLS 上下文、心跳守护、上传下载、并发任务管理（内置 Stub 服务端 + 测试 PKI） |
+| `lsftp-server` | 155 | 认证/锁定/RBAC/越权/重放/限流/路径穿越/加密/完整性/续传、并发传输、Web UI、审计 API |
+| `lsftp-client` | 83 | CLI 参数、mTLS 上下文、心跳守护、上传下载、并发任务管理（内置 Stub 服务端 + 测试 PKI） |
 
-最近一次全量构建结果：**257 tests, 0 failures, 0 errors, 0 skipped**。
+最近一次全量构建结果：**262 tests, 0 failures, 0 errors, 0 skipped**。
 服务端集成测试使用 H2（MySQL 兼容模式）与测试证书，不依赖外部 MySQL。
 
 ### 9.2 端到端黄金路径
@@ -348,13 +362,37 @@ sh scripts/e2e-verify.sh
 注册 → 登录 → 上传（24 个分块）→ `ls` → 下载 → SHA-256 比对，全部通过输出 `E2E PASS`。
 期望哈希由种子文件实时计算，因此脚本自包含、可重复运行。
 
-该脚本只产生合法流量；**负面安全用例（重放、越权、穿越、注入、洪泛等）全部在 JUnit 套件中验证**。
+该脚本只产生合法流量；**负面安全用例（重放、越权、穿越、注入、洪泛等）由 JUnit 套件与
+`attacker/` 攻击套件双重验证**。
+
+### 9.3 攻击模拟套件（`attacker/`，设计文档 §9）
+
+纯 Python 标准库实现的攻方节点，运行在独立容器里（compose profile `attack`），
+输出 `attacker/output/attack_report.txt` 与 `.json`：
+
+```bash
+sh scripts/run-attacks.sh        # 或 Windows: powershell -File scripts/run-attacks.ps1
+```
+
+| 用例 | 攻击 | 断言 |
+|---|---|---|
+| `smoke` | 黄金路径（对照组） | 注册/登录/分块上传/下载/断点续传/删除 + SHA-256 一致 |
+| `mitm` | 无客户端证书、伪造 CA 客户端证书、伪造服务器证书、TLS 1.2 降级、明文 HTTP | 握手失败 / 客户端拒绝伪证书 / 仅 TLS 1.3 |
+| `sqli` | 登录、注册、文件名、fileId 注入 | 401/400；文件名按字面存储；库仍可用 |
+| `replay` | 原样重放、旧 Seq、Seq 回退、±30s 外时间戳、吊销后复用 Token | 409(4091) / 400(4001) / 401(4011) |
+| `privesc` | B 读/删 A 的文件、劫持 A 的上传会话、伪造 Token、USER 读审计 API | 403(4031) / 401(4011) |
+| `traversal` | `../`、绝对路径、设备名、控制字符、非法 UUID、未对齐 offset | 400(4001)，编码型名字按字面存储 |
+| `tamper` | 篡改分块/哈希、整文件哈希不符、截断提交 | 400(4001)，偏移不前移，不落盘 |
+| `brute` | 连续错误口令 | 5/min/IP → 4291；5 次失败 → 4231（锁定后正确口令也拒绝） |
+| `flood` | 1500 帧并行洪泛（约 280 帧/秒）、70 KiB 超长帧、4 路并发上传、24 路伪 Token 连接 | 4291 / 4131 / 并发上限 2 / 洪泛后仍可用 |
+
+套件退出码 0 表示全部攻击被拦截；`flood` 只验证应用层防护，与 §10 的口径一致。
+`LOGIN_IP` 桶为 5 次/分钟，套件会按需等待令牌补充（报告中注明等待原因）。
 
 ## 10. 已知范围与限制
 
-- **攻击模拟套件（`attacker/`）尚未实现**。设计文档 §9 规划了 Python 攻击节点
-  （mitm/sqli/brute/replay/privesc/traversal/flood）与 `attack_report.txt`，当前
-  `docker-compose.yml` 只含防御方五节点，安全性由 JUnit 负面用例证明。
+- 攻击模拟套件位于 `attacker/`（纯 Python 标准库，compose profile `attack`），黑盒验证
+  MITM/注入/爆破/重放/越权/穿越/篡改/洪泛；结论写入 `attacker/output/attack_report.txt`。
 - 不实现证书撤销（CRL/OCSP），证书有效期 365 天，撤销机制仅在设计文档中讨论。
 - 仅验证**应用层** DoS 防护（令牌桶、有界队列、连接上限），不宣称抗网络层 DDoS。
 - 无内置管理员引导，ADMIN 角色需手工在数据库设置（见 §5）。

@@ -52,8 +52,15 @@ lsftp:
   quota-per-user-bytes: 1073741824
   rate:
     login-per-minute: 5
-    ip-per-second: 60
-    user-per-second: 30
+    # Request-rate buckets are anti-abuse guards, NOT the bandwidth limiter:
+    # bandwidth is enforced separately by the per-role byte bucket below.
+    # A VIP upload at 10 MB/s sends 64 KiB frames ~156 times per second, so the
+    # old 30/s user bucket (and 60/s IP bucket) throttled legitimate transfers
+    # with 4291. Buckets are sized just above that frame rate (~1.3x) and below
+    # the server's own per-session ceiling (~280 frames/s), so a real flood is
+    # still rejected while a legitimate large transfer is not.
+    ip-per-second: 240
+    user-per-second: 200
   bandwidth:
     user-bytes-per-second: 1048576
     vip-bytes-per-second: 10485760

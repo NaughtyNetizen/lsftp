@@ -1,13 +1,16 @@
 # =============================================================================
 # LSFTP - secure file transfer system (Software & System Security, Exp 1B)
 #
-# Five services ONLY: ca / db / server / client-a / client-b.
-# (No attacker node in this phase - defensive system only.)
+# Defensive topology (default): ca / db / server / client-a / client-b.
+# Attack simulation node: `attacker` behind the compose profile "attack".
 #
 # Usage:
 #   cp .env.example .env        # then edit secrets (MASTER_KEY, passwords)
 #   docker compose up -d --build
 #   docker compose run --rm client-a   # interactive CLI for client-a
+#
+#   docker compose --profile attack run --rm attacker   # design doc §9 suite
+#   sh scripts/run-attacks.sh                           # same, report included
 #
 # Startup order: ca generates the PKI into the shared `certs` volume and
 # exits; db must be healthy; only then does the server start (mTLS material
@@ -71,6 +74,9 @@ services:
       # Demo default below; OVERRIDE in .env (openssl rand -base64 32).
       LSFTP_MASTER_KEY: ${LSFTP_MASTER_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       LSFTP_STORAGE_ROOT: /data/storage
+      # Per-user quota: 8 GiB by default so multi-GB demo uploads fit the 实验
+      # (the code default in application.yml stays 1 GiB). Override in .env.
+      SPRING_APPLICATION_JSON: '{"lsftp":{"quota-per-user-bytes":${LSFTP_QUOTA_PER_USER:-8589934592}}}'
     # Hardening: read-only root filesystem; only /tmp (tmpfs), the storage
     # volume and the read-only certs volume are accessible for writes/reads.
     read_only: true
@@ -118,6 +124,35 @@ services:
       - client-b-data:/data
     stdin_open: true
     tty: true
+    depends_on:
+      - server
+    networks:
+      - lsftp-net
+
+  # --- Attack simulation node (design doc §9) -------------------------------
+  # Runs only when the "attack" profile is enabled, so the default `up` stays a
+  # pure defensive stack. It holds client-a's node certificate + one user
+  # credential (stolen endpoint threat model); mitm_test still attempts the
+  # certificate-less and rogue-certificate paths on its own.
+  attacker:
+    profiles: ["attack"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.attacker
+    # The attack node is outside the trusted computing base and must read the
+    # 0600 stolen key from the shared certs volume, so it runs as root inside
+    # its own container. The server still runs as uid 10001 (see server above).
+    user: "0:0"
+    environment:
+      LSFTP_TARGET: https://server:8443
+      LSFTP_CA: /certs/ca-cert.pem
+      LSFTP_CLIENT_CERT: /certs/client-a-cert.pem
+      LSFTP_CLIENT_KEY: /certs/client-a-key.pem
+      LSFTP_REPORT_DIR: /reports
+      LSFTP_ATTACK_TAG: ${LSFTP_ATTACK_TAG:-}
+    volumes:
+      - certs:/certs:ro
+      - ./attacker/output:/reports
     depends_on:
       - server
     networks:

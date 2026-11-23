@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('LSFTP · 传输文件')}"></head>
+<body class="app-body">
+
+<th:block th:replace="~{fragments/layout :: icons}"></th:block>
+<nav th:replace="~{fragments/layout :: nav('transfer')}"></nav>
+
+<!--
+  单外壳多视图：三个 view 同处一个文档，导航只切换显隐（History API），
+  不重新加载页面，因此传输引擎常驻、任务状态不会因为切换页面而丢失或中断。
+-->
+<main class="container">
+
+    <!-- ============ 视图 1：传输文件（默认入口） ============ -->
+    <section id="view-transfer" class="view">
+        <header class="page-head">
+            <h2>传输文件</h2>
+            <div class="toolbar">
+                <!-- “传输”主按钮只放在本页，不放进文件管理页 -->
+                <label class="btn primary" for="upload-input">
+                    <svg class="ico"><use href="#i-upload"/></svg>传输文件
+                </label>
+                <input id="upload-input" type="file" multiple hidden>
+                <button id="clear-tasks-btn" class="btn" type="button">
+                    <svg class="ico"><use href="#i-trash"/></svg>清空记录
+                </button>
+            </div>
+        </header>
+
+        <div class="hint">
+            <svg class="ico"><use href="#i-info"/></svg>
+            <span>选择本地文件即可开始上传；在「文件管理」中点击下载也会生成传输任务。切换页面不会中断传输，可随时回来查看进度。</span>
+        </div>
+
+        <div class="stats">
+            <div class="stat"><span class="stat-label">进行中</span><span class="stat-value run" id="task-active">0</span></div>
+            <div class="stat"><span class="stat-label">已完成</span><span class="stat-value ok" id="task-done">0</span></div>
+            <div class="stat"><span class="stat-label">失败 / 取消</span><span class="stat-value fail" id="task-failed">0</span></div>
+            <div class="stat"><span class="stat-label">总计</span><span class="stat-value" id="task-total">0</span></div>
+        </div>
+
+        <section class="panel">
+            <div class="filterbar">
+                <div class="chips" id="task-filters">
+                    <button class="chip active" type="button" data-filter="all">全部 <span class="count" id="chip-all">0</span></button>
+                    <button class="chip" type="button" data-filter="running">进行中 <span class="count" id="chip-running">0</span></button>
+                    <button class="chip" type="button" data-filter="completed">已完成 <span class="count" id="chip-completed">0</span></button>
+                    <button class="chip" type="button" data-filter="failed">失败 <span class="count" id="chip-failed">0</span></button>
+                </div>
+                <span class="filter-meta" id="task-meta"></span>
+            </div>
+            <div class="transfer-head" aria-hidden="true">
+                <span>文件</span>
+                <span>传输进度</span>
+                <span>操作</span>
+            </div>
+            <!-- 每个文件条目由 JS 渲染：右侧独立进度条 + 暂停/继续/删除/取消按钮 -->
+            <div id="task-table" class="transfer-list">
+                <div class="empty"><span class="empty-ico"><svg class="ico"><use href="#i-transfer"/></svg></span><span class="empty-title">暂无传输任务</span></div>
+            </div>
+        </section>
+    </section>
+
+    <!-- ============ 视图 2：文件管理 ============ -->
+    <section id="view-files" class="view" hidden>
+        <header class="page-head">
+            <h2>文件管理</h2>
+            <div class="toolbar">
+                <button id="refresh-btn" class="btn" type="button">
+                    <svg class="ico"><use href="#i-refresh"/></svg>刷新
+                </button>
+            </div>
+        </header>
+
+        <div class="stats">
+            <div class="stat"><span class="stat-label">文件数</span><span class="stat-value" id="stat-count">0</span></div>
+            <div class="stat"><span class="stat-label">总大小</span><span class="stat-value" id="stat-size">0 B</span></div>
+        </div>
+
+        <section class="panel">
+            <div class="filterbar">
+                <div class="search">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="file-search" type="search" placeholder="搜索文件名" aria-label="搜索文件名">
+                </div>
+                <span class="filter-meta" id="file-count-meta"></span>
+            </div>
+            <div class="table-wrap">
+                <table class="table" id="file-table">
+                    <thead>
+                    <tr>
+                        <th class="col-name">文件名</th>
+                        <th class="col-size">大小</th>
+                        <th class="col-sha">SHA-256</th>
+                        <th class="col-time">上传时间</th>
+                        <th class="col-actions">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody id="file-tbody">
+                    <tr class="empty-row"><td colspan="5"><div class="empty"><span class="empty-ico"><svg class="ico"><use href="#i-inbox"/></svg></span><span class="empty-title">加载中…</span></div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </section>
+
+    <!-- ============ 视图 3：审计日志 ============ -->
+    <section id="view-audit" class="view" hidden>
+        <header class="page-head">
+            <h2>审计日志</h2>
+            <div class="toolbar">
+                <button id="audit-refresh-btn" class="btn" type="button">
+                    <svg class="ico"><use href="#i-refresh"/></svg>刷新
+                </button>
+            </div>
+        </header>
+
+        <section class="panel">
+            <div class="filterbar">
+                <div class="search">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="audit-search" type="search" placeholder="搜索事件 / IP / 详情" aria-label="搜索审计记录">
+                </div>
+                <span class="filter-meta" id="audit-count"></span>
+            </div>
+            <div class="table-wrap">
+                <table class="table" id="audit-table">
+                    <thead>
+                    <tr>
+                        <th class="col-time">时间</th>
+                        <th class="col-uid">用户 ID</th>
+                        <th class="col-ip">IP</th>
+                        <th class="col-event">事件</th>
+                        <th class="col-detail">详情</th>
+                        <th class="col-result">结果</th>
+                    </tr>
+                    </thead>
+                    <tbody id="audit-tbody">
+                    <tr class="empty-row"><td colspan="6"><div class="empty"><span class="empty-ico"><svg class="ico"><use href="#i-audit"/></svg></span><span class="empty-title">加载中…</span></div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </section>
+
+</main>
+
+<!-- 文件详情抽屉 -->
+<div id="drawer-overlay" class="overlay" hidden></div>
+<aside id="file-drawer" class="drawer" aria-label="文件详情">
+    <header class="drawer-head">
+        <h3><svg class="ico"><use href="#i-info"/></svg>文件详情</h3>
+        <button id="drawer-close" class="icon-btn" type="button" aria-label="关闭">
+            <svg class="ico"><use href="#i-close"/></svg>
+        </button>
+    </header>
+    <div class="drawer-body">
+        <dl class="detail-list">
+            <div class="detail-row"><dt>文件名</dt><dd id="detail-name"></dd></div>
+            <div class="detail-row"><dt>大小</dt><dd id="detail-size"></dd></div>
+            <div class="detail-row"><dt>SHA-256</dt><dd class="wrap"><span class="mono" id="detail-sha"></span><button class="icon-btn" type="button" data-copy-ref="detail-sha" title="复制 SHA-256"><svg class="ico"><use href="#i-copy"/></svg></button></dd></div>
+            <div class="detail-row"><dt>文件 ID</dt><dd class="wrap"><span class="mono" id="detail-id"></span><button class="icon-btn" type="button" data-copy-ref="detail-id" title="复制文件 ID"><svg class="ico"><use href="#i-copy"/></svg></button></dd></div>
+            <div class="detail-row"><dt>上传时间</dt><dd id="detail-time"></dd></div>
+        </dl>
+    </div>
+</aside>
+
+<!-- 删除确认弹窗 -->
+<div id="confirm-overlay" class="overlay" hidden>
+    <div class="modal panel" role="dialog" aria-modal="true" aria-label="删除确认">
+        <h3>确认删除</h3>
+        <p id="confirm-text" class="muted"></p>
+        <div class="modal-actions">
+            <button id="confirm-cancel" class="btn" type="button">取消</button>
+            <button id="confirm-ok" class="btn danger" type="button">删除</button>
+        </div>
+    </div>
+</div>
+
+<!-- 全局浮动传输面板：切换视图时依然常驻 -->
+<section id="transfer-dock" class="dock" aria-label="传输进度" hidden>
+    <header class="dock-head">
+        <span class="dock-title"><svg class="ico"><use href="#i-transfer"/></svg>传输任务</span>
+        <span class="dock-count" id="dock-count"></span>
+        <span class="dock-total-speed" id="dock-total-speed"></span>
+        <a class="dock-link" href="/" data-view="transfer">全部</a>
+        <button id="dock-toggle" class="icon-btn" type="button" aria-expanded="true" title="收起">
+            <svg class="ico"><use href="#i-chevron-down"/></svg>
+        </button>
+        <button id="dock-close" class="icon-btn" type="button" aria-label="关闭传输面板" title="关闭">
+            <svg class="ico"><use href="#i-close"/></svg>
+        </button>
+    </header>
+    <div class="dock-body" id="dock-body"></div>
+</section>
+
+<div th:replace="~{fragments/layout :: toasts}"></div>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+    LSFTP.initApp();
+</script>
+</body>
+</html>

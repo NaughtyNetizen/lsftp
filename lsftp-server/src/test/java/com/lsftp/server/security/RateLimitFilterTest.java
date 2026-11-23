@@ -28,8 +28,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Rate limiting filter (design doc §6.3): login/register frames use the 5/min LOGIN_IP bucket,
- * other frames the 60/s GENERAL_IP bucket, authenticated frames additionally the 30/s USER
- * bucket. Exceeding a limit yields HTTP 429 with ErrorFrame(4291) and a RATE_LIMITED audit entry.
+ * other frames the GENERAL_IP bucket, authenticated frames additionally the USER bucket.
+ * Burst sizes are derived from ServerProperties so the assertions track configuration changes
+ * (the general buckets were resized above the VIP frame rate; hard-coded 60/30 went stale).
+ * Exceeding a limit yields HTTP 429 with ErrorFrame(4291) and a RATE_LIMITED audit entry.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -126,7 +128,8 @@ class RateLimitFilterTest {
 
     @Test
     void otherFramesUseTheGeneralIpBucket() throws Exception {
-        assertThat(send(MessageType.CATALOG_REQUEST.code(), "10.1.0.3", null, 60)).isEqualTo(60);
+        int ipCap = properties.getRate().getIpPerSecond();
+        assertThat(send(MessageType.CATALOG_REQUEST.code(), "10.1.0.3", null, ipCap)).isEqualTo(ipCap);
         assertThat(send(MessageType.CATALOG_REQUEST.code(), "10.1.0.3", null, 5)).isZero();
         // the login bucket of the same IP is untouched
         assertThat(send(MessageType.LOGIN_REQUEST.code(), "10.1.0.3", null, 5)).isEqualTo(5);
@@ -144,8 +147,9 @@ class RateLimitFilterTest {
         String token = authService.login(new LoginRequest("rate_user", PASSWORD), "10.1.0.6").token();
         auditRepository.deleteAll();
 
-        // USER bucket (30/s) is stricter than GENERAL_IP (60/s)
-        assertThat(send(MessageType.HEARTBEAT_REQUEST.code(), "10.1.0.6", token, 30)).isEqualTo(30);
+        // USER bucket is stricter than GENERAL_IP
+        int userCap = properties.getRate().getUserPerSecond();
+        assertThat(send(MessageType.HEARTBEAT_REQUEST.code(), "10.1.0.6", token, userCap)).isEqualTo(userCap);
         assertThat(send(MessageType.HEARTBEAT_REQUEST.code(), "10.1.0.6", token, 5)).isZero();
 
         assertThat(auditRepository.findByEvent(AuditService.RATE_LIMITED)).isNotEmpty();
@@ -162,8 +166,10 @@ class RateLimitFilterTest {
         session.setExpiresAt(Instant.now().minus(1, ChronoUnit.MINUTES));
         sessionRepository.saveAndFlush(session);
 
-        // only the GENERAL_IP bucket applies: 40 requests still pass
-        assertThat(send(MessageType.HEARTBEAT_REQUEST.code(), "10.1.0.8", token, 40)).isEqualTo(40);
+        // only the GENERAL_IP bucket applies: a full IP-cap burst still passes even though
+        // it exceeds the (untouched) USER bucket capacity
+        int ipCap = properties.getRate().getIpPerSecond();
+        assertThat(send(MessageType.HEARTBEAT_REQUEST.code(), "10.1.0.8", token, ipCap)).isEqualTo(ipCap);
     }
 
     @Test
@@ -204,7 +210,8 @@ class RateLimitFilterTest {
 
     @Test
     void framesWithoutTypeHeaderStillUseTheGeneralBucket() throws Exception {
-        assertThat(send(null, "10.1.0.11", null, 60)).isEqualTo(60);
+        int ipCap = properties.getRate().getIpPerSecond();
+        assertThat(send(null, "10.1.0.11", null, ipCap)).isEqualTo(ipCap);
         assertThat(send(null, "10.1.0.11", null, 1)).isZero();
     }
 

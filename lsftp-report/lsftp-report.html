@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LSFTP 安全文件传输系统 — 实验 1B 架构与要求符合性报告</title>
+
+  <style>
+    @font-face {
+      font-family: 'WorkSans';
+      src: url('./_shared/fonts/WorkSans-Regular.ttf') format('truetype');
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: 'WorkSans';
+      src: url('./_shared/fonts/WorkSans-Italic.ttf') format('truetype');
+      font-weight: 400;
+      font-style: italic;
+    }
+    @font-face {
+      font-family: 'WorkSans';
+      src: url('./_shared/fonts/WorkSans-Bold.ttf') format('truetype');
+      font-weight: 700;
+    }
+    @font-face {
+      font-family: 'WorkSans';
+      src: url('./_shared/fonts/WorkSans-BoldItalic.ttf') format('truetype');
+      font-weight: 700;
+      font-style: italic;
+    }
+    @font-face {
+      font-family: 'JetBrainsMono';
+      src: url('./_shared/fonts/JetBrainsMono-Regular.ttf') format('truetype');
+      font-weight: 400;
+    }
+    @font-face {
+      font-family: 'JetBrainsMono';
+      src: url('./_shared/fonts/JetBrainsMono-Bold.ttf') format('truetype');
+      font-weight: 700;
+    }
+  </style>
+
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg2: #f4f6f9;
+      --ink: #1c2733;
+      --muted: #5b6878;
+      --rule: #e3e8ee;
+      --accent: #1d5fb4;
+      --accent2: #0f8a7e;
+      --ok: #1a7f4b;
+      --ok-bg: #e8f5ee;
+      --font: 'WorkSans', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrainsMono', 'Consolas', 'Microsoft YaHei', monospace;
+      --max: 920px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.75;
+      padding: 2.5rem 1rem 3rem;
+      font-size: 15.5px;
+    }
+    article.page { max-width: var(--max); margin: 0 auto; }
+
+    /* ===== Header ===== */
+    header.masthead { margin-bottom: 3rem; }
+    .kicker {
+      font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em;
+      color: var(--accent); text-transform: uppercase; margin-bottom: 0.6rem;
+    }
+    h1 { font-size: 2rem; line-height: 1.3; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 1rem; margin-top: 0.5rem; }
+    .meta-line {
+      margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--rule);
+      display: flex; flex-wrap: wrap; gap: 0.4rem 2rem;
+      font-size: 0.85rem; color: var(--muted);
+    }
+    .meta-line b { color: var(--ink); font-weight: 600; }
+
+    /* ===== Sections ===== */
+    section { margin-bottom: 3.2rem; }
+    h2 {
+      font-size: 1.35rem; font-weight: 700; line-height: 1.4;
+      padding-bottom: 0.5rem; border-bottom: 2px solid var(--rule);
+      margin-bottom: 1.4rem;
+    }
+    h2 .no { color: var(--accent); font-family: var(--font-mono); font-size: 1rem; margin-right: 0.6rem; }
+    h3 {
+      font-size: 1.05rem; font-weight: 700; margin: 1.8rem 0 0.8rem;
+      color: var(--ink);
+    }
+    h3::before { content: ''; display: inline-block; width: 0.55rem; height: 0.55rem; background: var(--accent2); margin-right: 0.5rem; transform: rotate(45deg); vertical-align: 0.1rem; }
+    p { margin-bottom: 0.9rem; }
+    ul, ol { padding-left: 1.4rem; margin-bottom: 0.9rem; }
+    li { margin-bottom: 0.35rem; }
+    strong { font-weight: 700; }
+    code { font-family: var(--font-mono); font-size: 0.85em; background: var(--bg2); padding: 0.1em 0.4em; border-radius: 3px; }
+
+    /* ===== Key stat strip ===== */
+    .stats {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; margin: 1.4rem 0;
+    }
+    .stat { background: var(--bg2); border-radius: 6px; padding: 0.9rem 1rem; text-align: center; }
+    .stat .num { font-size: 1.5rem; font-weight: 700; color: var(--accent); line-height: 1.2; font-family: var(--font-mono); }
+    .stat .lbl { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+
+    /* ===== Callouts ===== */
+    .callout {
+      border-left: 4px solid var(--accent2); background: var(--bg2);
+      padding: 0.9rem 1.2rem; border-radius: 0 6px 6px 0; margin: 1.2rem 0;
+      font-size: 0.92rem;
+    }
+    .callout b { color: var(--accent2); }
+
+    /* ===== Tables ===== */
+    .table-wrap { overflow-x: auto; overflow-y: auto; max-height: 600px; margin: 1.2rem 0; border: 1px solid var(--rule); border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; min-width: 640px; }
+    thead th {
+      background: var(--bg2); text-align: left; font-weight: 700;
+      padding: 0.65rem 0.9rem; border-bottom: 2px solid var(--rule);
+      position: sticky; top: 0; z-index: 1; color: var(--ink);
+    }
+    tbody td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:nth-child(even) { background: #fafbfd; }
+    td .req { font-weight: 600; }
+    td .how { color: var(--muted); font-size: 0.85rem; display: block; margin-top: 0.15rem; }
+    code.inline { white-space: nowrap; }
+
+    /* status badges */
+    .badge {
+      display: inline-block; font-size: 0.75rem; font-weight: 700;
+      padding: 0.15rem 0.6rem; border-radius: 999px; white-space: nowrap;
+    }
+    .badge.ok { color: var(--ok); background: var(--ok-bg); border: 1px solid #bfe3cf; }
+
+    /* ===== Figures / diagrams ===== */
+    figure.diagram { margin: 1.6rem 0; text-align: center; }
+    figure.diagram figcaption, figure.chart-figure figcaption {
+      font-size: 0.82rem; color: var(--muted); margin-top: 0.6rem; text-align: center;
+    }
+    figure.diagram .mermaid { display: flex; justify-content: center; background: var(--bg2); border-radius: 6px; padding: 1rem; }
+    figure.chart-figure { margin: 1.6rem 0; }
+    figure.chart-figure .chart-title { font-size: 0.92rem; font-weight: 700; margin-bottom: 0.6rem; }
+
+    /* ===== Protocol header diagram (TCP-like) ===== */
+    .proto-header { margin: 1.4rem 0; overflow-x: auto; }
+    .proto-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; min-width: 620px; }
+    .proto-cell {
+      border: 1px solid var(--rule); background: var(--bg2); border-radius: 4px;
+      padding: 0.5rem 0.5rem; text-align: center;
+    }
+    .proto-cell.w3 { grid-column: span 3; }
+    .proto-cell.w6 { grid-column: span 6; }
+    .proto-cell .f { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; color: var(--accent); }
+    .proto-cell .d { font-size: 0.72rem; color: var(--muted); line-height: 1.45; margin-top: 0.15rem; }
+    .proto-band {
+      grid-column: span 6; text-align: center; font-size: 0.72rem; font-weight: 700;
+      letter-spacing: 0.08em; color: var(--muted); padding: 0.3rem 0;
+      border: 1px dashed var(--rule); border-radius: 4px; background: #fafbfd;
+    }
+
+    /* ===== Two-column note grid ===== */
+    .note-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.2rem 0; }
+    .note-card { background: var(--bg2); border-radius: 6px; padding: 1rem 1.2rem; font-size: 0.9rem; }
+    .note-card h4 { font-size: 0.9rem; font-weight: 700; margin-bottom: 0.4rem; color: var(--accent); }
+
+    /* ===== Footer sources ===== */
+    footer { border-top: 2px solid var(--rule); padding-top: 1.5rem; margin-top: 2rem; }
+    sup a { color: var(--accent); text-decoration: none; font-size: 0.75em; font-weight: 600; }
+    sup a:hover { text-decoration: underline; }
+    footer .sources h2 { font-size: 1rem; border: none; margin-bottom: 0.6rem; padding: 0; }
+    footer .sources ol { padding-left: 1.2rem; font-size: 0.85rem; color: var(--muted); }
+    footer .sources li { margin-bottom: 0.5rem; overflow-wrap: break-word; word-break: break-all; }
+    footer .sources .src-title { color: var(--ink); word-break: normal; }
+    footer .sources .src-url { display: block; margin-top: 0.15rem; font-size: 0.82rem; color: var(--accent); word-break: break-all; }
+
+    /* ===== Responsive & print ===== */
+    @media (max-width: 640px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .note-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 1.5rem; }
+      body { font-size: 14.5px; }
+    }
+    @media print {
+      body { padding: 0; }
+      section { page-break-inside: avoid; }
+      .table-wrap { max-height: none; overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <article class="page">
+
+    <header class="masthead">
+      <div class="kicker">《软件与系统安全》实验 1B · 课程汇报</div>
+      <h1>LSFTP 安全文件传输系统<br>架构设计与实验要求符合性报告</h1>
+      <p class="subtitle">多用户、并发、端到端加密的自定义文件传输协议 —— LSFTP v1 over HTTPS（mTLS）</p>
+      <div class="meta-line">
+        <span>提交人：<b>王文浩</b>（202649210129088）</span>
+        <span>协议版本：<b>LSFTP v1</b></span>
+        <span>源码仓库：<b>github.com/NaughtyNetizen/lsftp</b>（私密，提交后可转公开）</span>
+      </div>
+    </header>
+
+    <main>
+
+      <!-- ============ 1 概览 ============ -->
+      <section id="s1">
+        <h2><span class="no">01</span>项目概览</h2>
+        <p>LSFTP 是一个<strong>多用户、并发、端到端加密</strong>的文件传输系统。客户端与服务端通过自定义的 LSFTP 帧协议通信，承载在 <strong>TLS 1.3 + 双向证书（mTLS）</strong>之上；文件落盘前按块做 <strong>AES-256-GCM 信封加密</strong>，上传下载全程 <strong>SHA-256 校验</strong>，支持分块断点续传、按身份带宽限速与完整审计。系统提供两种客户端：纯 Java 命令行 REPL 与 Thymeleaf + 原生 JS 的 Web UI。</p>
+        <div class="stats">
+          <div class="stat"><div class="num">3</div><div class="lbl">Maven 模块<br>common / server / client</div></div>
+          <div class="stat"><div class="num">5</div><div class="lbl">Docker 容器节点<br>ca / db / server / 双客户端</div></div>
+          <div class="stat"><div class="num">257</div><div class="lbl">单元 / 集成测试<br>全部通过</div></div>
+          <div class="stat"><div class="num">4/4</div><div class="lbl">实验加分项<br>全部实现</div></div>
+        </div>
+        <div class="note-grid">
+          <div class="note-card">
+            <h4>技术栈</h4>
+            Java 21 · Spring Boot 3.4.5（Security / JPA / Thymeleaf）· MySQL 8.4（测试用 H2）· Maven 多模块 · Docker Compose · JUnit 5 / Mockito / MockMvc
+          </div>
+          <div class="note-card">
+            <h4>密码学组件</h4>
+            TLS 1.3 + mTLS（自签 CA，PKCS#12）· AES-256-GCM（每文件 DEK + 主密钥包裹）· BCrypt（strength 12）· SHA-256 · SecureRandom 256-bit Token
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 2 系统架构 ============ -->
+      <section id="s2">
+        <h2><span class="no">02</span>系统架构</h2>
+        <p>项目采用 Maven 多模块布局：<code>lsftp-common</code> 是无 Spring 依赖的协议层，被服务端与客户端共用，保证编解码行为一致；<code>lsftp-server</code> 按 <strong>安全过滤 → 业务服务 → 传输引擎 → 加密存储</strong> 分层；<code>lsftp-client</code> 提供 CLI REPL 与并发传输管理。</p>
+
+        <figure class="diagram">
+          <pre class="mermaid">
+flowchart TB
+  subgraph client["lsftp-client（CLI REPL）"]
+    CLI["cli / Main · CliOptions"]
+    NET["net / LsftpClient · TlsContexts<br/>HeartbeatDaemon（15s 心跳）"]
+    TM["transfer / TransferManager<br/>并发任务 · 断点续传"]
+  end
+  subgraph common["lsftp-common（协议层，无 Spring）"]
+    DTO["dto / 请求与响应记录"]
+    CODEC["codec / FrameCodec 帧编解码"]
+    UTIL["util / FileNames · Hashing · Validators"]
+  end
+  subgraph server["lsftp-server（Spring Boot）"]
+    FILTER["security / RateLimitFilter · TokenAuthFilter<br/>FrameRequests 路径规范化"]
+    SVC["service / AuthService · AuditService"]
+    XFER["transfer / TransferService · BandwidthLimiter<br/>有界线程池 8/16/100"]
+    CRYPTO["crypto / CryptoService<br/>DEK 包裹 · 分块 GCM"]
+    STORE["storage / StorageService<br/>路径穿越防护 · 隔离存储"]
+    DB[("repo / JPA<br/>MySQL 8.4")]
+  end
+  CLI --> NET --> TM
+  TM -- "HTTPS + mTLS<br/>POST /lsftp/v1/frame" --> FILTER
+  FILTER --> SVC --> XFER --> CRYPTO --> STORE
+  SVC --> DB
+  XFER --> DB
+  TM -.共用.-> common
+  server -.共用.-> common
+          </pre>
+          <figcaption>图 1 · LSFTP 三模块组件架构与请求处理链路</figcaption>
+        </figure>
+
+        <h3>容器化部署拓扑</h3>
+        <p>交付形态为 Docker Compose 五节点：<code>ca</code> 初始化容器一次性生成 PKI（CA 4096 bit → server / client-a / client-b 证书 2048 bit → PKCS#12）后退出；<code>db</code> 健康检查通过后 <code>server</code> 才启动；两个客户端容器持有各自证书，用于演示合法传输与越权对照。服务端容器以<strong>非 root（uid 10001）+ 只读根文件系统</strong>运行。</p>
+        <figure class="diagram">
+          <pre class="mermaid">
+flowchart LR
+  CA["ca（init 容器）<br/>alpine + openssl<br/>gen-certs.sh 幂等签发"] --> CERTS[("certs 卷（只读）")]
+  CERTS --> SRV
+  DB["db · mysql:8.4<br/>healthcheck"] -- "健康后放行" --> SRV["server · 8443<br/>非 root · 只读根 fs"]
+  SRV --> ST[("storage-data 卷")]
+  CA --> A["client-a<br/>CLI + client-a 证书"]
+  CA --> B["client-b<br/>CLI + client-b 证书"]
+  A -- "mTLS" --> SRV
+  B -- "mTLS（越权对照）" --> SRV
+          </pre>
+          <figcaption>图 2 · Docker Compose 部署拓扑：启动顺序由 depends_on 保证</figcaption>
+        </figure>
+      </section>
+
+      <!-- ============ 3 协议设计 ============ -->
+      <section id="s3">
+        <h2><span class="no">03</span>LSFTP 协议设计（应用层协议原理）</h2>
+        <p>单一端点 <code>POST /lsftp/v1/frame</code>：<strong>控制帧为 JSON，数据帧为分块二进制</strong>；分块大小 64 KiB，控制帧上限 64 KiB。报头仿 TCP 报头设计，以字段表征控制、以载荷表征数据，开销与表达力兼顾。</p>
+
+        <h3>协议报头（仿 TCP 报头字段图）</h3>
+        <div class="proto-header">
+          <div class="proto-grid">
+            <div class="proto-cell"><div class="f">LSFTP-Version</div><div class="d">协议版本 = 1</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-Type</div><div class="d">消息类型编号</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-Seq</div><div class="d">会话内严格单调递增</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-Timestamp</div><div class="d">毫秒时间戳 ±30s 窗口</div></div>
+            <div class="proto-cell w3"><div class="f">LSFTP-Token</div><div class="d">32 字节随机会话令牌，DB 仅存 SHA-256</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-Upload-Id</div><div class="d">上传会话标识</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-Offset</div><div class="d">分块偏移（断点续传）</div></div>
+            <div class="proto-cell w3"><div class="f">LSFTP-Chunk-Sha256</div><div class="d">当前块明文 SHA-256</div></div>
+            <div class="proto-cell w3"><div class="f">LSFTP-File-Name</div><div class="d">原始文件名（白名单校验 ≤255 字符）</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-File-Size</div><div class="d">文件总字节数</div></div>
+            <div class="proto-cell"><div class="f">LSFTP-File-Sha256</div><div class="d">整文件明文 SHA-256</div></div>
+            <div class="proto-band">PAYLOAD（控制帧 = JSON · 数据帧 = 64 KiB 二进制分块）</div>
+          </div>
+        </div>
+
+        <h3>上传模块时序图（其余模块时序详见设计文档）</h3>
+        <figure class="diagram">
+          <pre class="mermaid">
+sequenceDiagram
+  participant C as 客户端（共享连接池）
+  participant S as 服务端 /lsftp/v1/frame
+  Note over C,S: TLS 1.3 + mTLS 长连接，HeartbeatDaemon 每 15s 心跳
+  C->>S: REGISTER / LOGIN（BCrypt 校验，签发 Token）
+  S-->>C: Token（DB 存 SHA-256，30min 滑动过期）
+  C->>S: UPLOAD_INIT（File-Name / File-Size / File-Sha256）
+  S-->>C: Upload-Id（配额 · 并发数 · 路径校验）
+  loop 每块 64 KiB（携带 Offset + Chunk-Sha256）
+    C->>S: UPLOAD_CHUNK
+    S-->>C: ACK（已收偏移；校验失败则要求重传）
+  end
+  C->>S: UPLOAD_COMPLETE（整文件哈希复核）
+  S-->>C: File-Id（逐块 GCM 加密落盘 + 原子提交）
+  Note over C,S: 断线后 RESUME_QUERY 查询已收偏移，从断点续传
+          </pre>
+          <figcaption>图 3 · 上传黄金路径时序（Seq 防重放 + 时间窗校验贯穿全程）</figcaption>
+        </figure>
+
+        <div class="callout">
+          <b>协议准确运行的合理性：</b>接收方依据 <code>LSFTP-File-Size</code> 提前预留配额、依据 <code>LSFTP-Offset</code> 定位写入位置，传输终结不依赖连接关闭而由<strong>接收方确认（UPLOAD_COMPLETE 哈希复核）</strong>决定；<code>Seq</code> 严格单调 + ±30s 时间窗保证有序性与新鲜性；块级与整文件双重 SHA-256 + GCM 认证标签保证完整性——任一环节失败均可定位到具体分块重传，而非整体重来。
+        </div>
+      </section>
+
+      <!-- ============ 4 要求符合性对照 ============ -->
+      <section id="s4">
+        <h2><span class="no">04</span>实验要求符合性对照</h2>
+        <p>对照《实验 1 讲解》对 1B 的<strong>全部硬性要求与开发建议</strong><sup><a href="#cite-1">[1]</a></sup>逐条核查，本项目均已实现：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:26%">实验要求</th><th style="width:62%">本项目如何解决</th><th style="width:12%">状态</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="req">实现简单但安全的文件传输协议</span></td>
+                <td>自定义 LSFTP v1 帧协议：单端点 <code class="inline">POST /lsftp/v1/frame</code>，控制帧 JSON + 数据帧 64 KiB 分块二进制，报头仿 TCP 字段化设计（§3）</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">多用户并发访问</span></td>
+                <td>每用户并发信号量（上传 / 下载各 2）+ 有界传输线程池（核心 8 / 最大 16 / 队列 100，拒绝即 4291）+ 并发传输专项测试</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">文件完整地传输</span></td>
+                <td>块级 SHA-256 + 整文件 SHA-256 双重校验 + GCM 认证标签；E2E 黄金路径对上传 / 下载文件做 SHA-256 比对</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">抵御中间人攻击</span></td>
+                <td>TLS 1.3 + 自签 CA 证书链校验 + <strong>mTLS 双向证书</strong>（<code class="inline">client-auth: need</code>），无合法客户端证书握手即失败</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">抵御 DDoS 攻击</span></td>
+                <td>IP 与用户双令牌桶（登录 5/min，通用 60/s、30/s）+ Tomcat 连接 / 线程上限 + 帧体大小与超时限制 + 有界队列（应用层 DoS 防护）</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">抵御 SQL 注入</span></td>
+                <td>Spring Data JPA 全程参数化查询 + 输入白名单校验（用户名 / 口令 / 文件名）</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">建立长连接，代码明确 keep-alive</span></td>
+                <td>客户端共享单个 <code class="inline">HttpClient</code> 连接池，显式 <code class="inline">Connection: keep-alive</code>；HeartbeatDaemon 守护线程每 15s 发送心跳帧，仅在 <code class="inline">exit</code> 手动关闭时 shutdown</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">报告中写明协议设计原理（时序图 / 报头图 / 合理性）</span></td>
+                <td>本报告 §3 给出报头字段图与上传时序图，并论证协议准确运行的合理性；完整各模块时序图见设计文档<sup><a href="#cite-2">[2]</a></sup></td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">Server 端 ACL 配置（User / Group / Mask，脚本体现；思考 chroot / 容器化）</span></td>
+                <td><code class="inline">scripts/acl-setup.sh</code>（幂等）：存储目录 <code class="inline">chown lsftp:lsftp</code> + <code class="inline">chmod 700</code> + <code class="inline">setfacl -m u:lsftp:rwx,g:lsftp:rwx,m::rwx</code>；并以<strong>非 root 容器 + 只读根文件系统</strong>实现隔离（对 chroot 思考题的工程回应）</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">建议：Web 开发（HTTPS / 自定义认证 / Java 后端 / 容器部署）</span></td>
+                <td>全程 HTTPS（TLS 1.3）；自定义 Token 认证（256-bit 随机令牌，DB 只存哈希，30min 滑动过期，无 HTTP Session）；Java 21 + Spring Boot 后端；Thymeleaf Web UI；Docker Compose 部署</td>
+                <td><span class="badge ok">✓ 已采纳</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">代码开源（GitHub / Gitee / GitLab 完整记录）</span></td>
+                <td>GitHub 仓库 <code class="inline">NaughtyNetizen/lsftp</code>，分阶段完整提交记录（PKI / 客户端 / 协议端点 / E2E / 安全加固）；当前为私密仓库，提交后可转公开</td>
+                <td><span class="badge ok">✓ 符合</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ 5 安全设计 ============ -->
+      <section id="s5">
+        <h2><span class="no">05</span>安全设计汇总（威胁 → 防护）</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:24%">威胁</th><th>防护机制</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><span class="req">MITM / 窃听</span></td><td>TLS 1.3 + CA 证书链校验 + mTLS，无合法客户端证书握手即失败</td></tr>
+              <tr><td><span class="req">传输 / 存储篡改</span></td><td>TLS + 块级与整文件 SHA-256 + GCM 认证标签，篡改即解密失败</td></tr>
+              <tr><td><span class="req">身份伪造</span></td><td>BCrypt(12) 口令哈希 + 随机 Token（DB 存哈希）+ mTLS 节点证书，节点身份与用户身份两层分离</td></tr>
+              <tr><td><span class="req">暴力破解</span></td><td>失败 5 次锁定 15 分钟（悲观行锁防并发绕过，锁定即吊销全部会话）；登录 IP 限流 5 次/分钟</td></tr>
+              <tr><td><span class="req">重放</span></td><td>会话内 Seq 严格单调（拒绝 <code class="inline">seq ≤ lastSeq</code>）+ ±30s 时间窗 + Token 30min 滑动过期</td></tr>
+              <tr><td><span class="req">路径穿越 / 绕过</span></td><td>文件名白名单 + UUID 存储名 + 路径规范化必须落在 storage 根内；过滤器用 UrlPathHelper 规范化路径，阻断 <code class="inline">;param</code> 与 %编码绕过</td></tr>
+              <tr><td><span class="req">越权访问</span></td><td>RBAC（USER / VIP / ADMIN）+ 文件所有权校验（client-b 越权对照用例）</td></tr>
+              <tr><td><span class="req">资源耗尽</span></td><td>每用户并发 Semaphore + 1 GiB 磁盘配额 + 有界线程池 + Tomcat 连接 / 线程上限</td></tr>
+              <tr><td><span class="req">未授权目录访问</span></td><td>容器非 root（uid 10001）+ 存储目录 700 + 只读根文件系统 + acl-setup.sh</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>加密与存储布局</h3>
+        <p>每文件生成随机 AES-256 DEK，由主密钥（<code class="inline">LSFTP_MASTER_KEY</code>，不落库）以 GCM 包裹后存库；落盘格式为 64 KiB 明文块各自独立 GCM（随机 12B nonce + 128bit tag）顺序拼接，<strong>块对齐随机解密因此下载可续传</strong>。存储路径 <code class="inline">storage/{userId}/{fileId}.enc</code>，原始文件名只存数据库；未提交分块隔离于 <code class="inline">storage/tmp/{uploadId}.part</code>，对目录列举不可见。</p>
+      </section>
+
+      <!-- ============ 6 加分项 ============ -->
+      <section id="s6">
+        <h2><span class="no">06</span>加分项实现情况（4 / 4）</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:26%">加分项</th><th>实现方式</th><th style="width:12%">状态</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="req">文件断点续传</span></td>
+                <td>UPLOAD_CHUNK 携带 Offset 定位写入；断线后 RESUME_QUERY 查询服务端已收偏移从断点续传；未完成分块隔离为 .part 文件；FAILED 任务可 <code class="inline">resume</code> 重提</td>
+                <td><span class="badge ok">✓ 已实现</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">基于公钥的身份验证（双向证书亦可）</span></td>
+                <td>mTLS 双向证书验证：自签 CA（4096 bit）为 server / client-a / client-b 各签发证书，客户端无证书即无法完成 TLS 握手</td>
+                <td><span class="badge ok">✓ 已实现</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">同时上传 / 下载多个文件（GUI 支持）</span></td>
+                <td>CLI TransferManager 并发任务表（tasks 命令查看方向 / 进度 / 状态）；Web UI 任务页实时展示多任务进度</td>
+                <td><span class="badge ok">✓ 已实现</span></td>
+              </tr>
+              <tr>
+                <td><span class="req">服务端按用户身份控制带宽（VIP）</span></td>
+                <td>角色化带宽字节令牌桶：USER 1 MB/s、VIP 10 MB/s、ADMIN 不限，在服务端传输引擎强制执行</td>
+                <td><span class="badge ok">✓ 已实现</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ 7 测试与验证 ============ -->
+      <section id="s7">
+        <h2><span class="no">07</span>测试与验证</h2>
+        <p>全量构建（含测试）通过：<strong>257 tests, 0 failures, 0 errors, 0 skipped</strong>。服务端集成测试使用 H2（MySQL 兼容模式）与测试证书，不依赖外部数据库。</p>
+        <figure class="chart-figure">
+          <div class="chart-title">图 4 · 各模块测试分布（共 257 项）</div>
+          <div id="chart-tests" style="width:100%;min-height:340px"></div>
+          <figcaption>数据来源：最近一次全量构建输出（scripts/dev-build.sh）</figcaption>
+        </figure>
+        <ul>
+          <li><strong>单元 / 集成测试</strong>：覆盖认证 / 锁定 / RBAC / 越权 / 重放 / 限流 / 路径穿越 / 加密 / 完整性 / 续传 / 并发传输 / Web UI / 审计 API。</li>
+          <li><strong>负面安全用例</strong>（重放、越权、穿越、注入、洪泛等）全部在 JUnit 套件中验证。</li>
+          <li><strong>E2E 黄金路径</strong>：<code class="inline">scripts/e2e-verify.sh</code> 自动拉起 ca / db / server，注入 1.5 MB 种子文件，驱动注册 → 登录 → 上传（24 分块）→ ls → 下载 → SHA-256 比对，全部通过输出 <code class="inline">E2E PASS</code>；脚本自包含可重复运行。</li>
+        </ul>
+      </section>
+
+      <!-- ============ 8 限制 ============ -->
+      <section id="s8">
+        <h2><span class="no">08</span>已知范围与限制</h2>
+        <ul>
+          <li><strong>攻击模拟套件（attacker/）尚未实现</strong>：设计文档 §9 规划的 Python 攻击节点（mitm / sqli / brute / replay / privesc / traversal / flood）未包含在当前交付中，安全性由 JUnit 负面用例证明。</li>
+          <li>不实现证书撤销（CRL / OCSP），证书有效期 365 天，撤销机制仅在文档中讨论。</li>
+          <li>仅验证<strong>应用层</strong> DoS 防护，不宣称抗网络层 DDoS。</li>
+          <li>无内置管理员引导，ADMIN 角色需手工在数据库设置。</li>
+          <li>实验报告（docx / pdf）与演示视频为后续交付物，本文档为其架构素材底稿。</li>
+        </ul>
+      </section>
+
+    </main>
+
+    <footer>
+      <div class="sources">
+        <h2>参考来源</h2>
+        <ol>
+          <li id="cite-1">
+            <span class="src-title">刘鹏，《软件与系统安全》实验 1A &amp; 1B 讲解（2026）。实验 1B 要求与提示、加分项、ACL 配置要点。</span>
+            <span class="src-url">用户提供的课程 PDF（实验 1 讲解 2026.pdf）</span>
+          </li>
+          <li id="cite-2">
+            <span class="src-title">LSFTP 设计文档：要求映射、协议规范、威胁模型。</span>
+            <span class="src-url">docs/superpowers/specs/2026-11-11-lsftp-design.md（项目仓库内）</span>
+          </li>
+          <li id="cite-3">
+            <span class="src-title">LSFTP 源码仓库（含分阶段完整提交记录）。</span>
+            <a class="src-url" href="https://github.com/NaughtyNetizen/lsftp" target="_blank" rel="noopener">https://github.com/NaughtyNetizen/lsftp</a>
+          </li>
+        </ol>
+      </div>
+    </footer>
+
+  </article>
+
+  <!-- REQUIRED: shared JS libraries -->
+  <script src="./_shared/js/echarts.min.js"></script>
+  <script src="./_shared/js/mermaid.min.js"></script>
+  <script src="assets/charts.js"></script>
+</body>
+</html>

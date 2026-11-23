@@ -22,3 +22,6 @@ attacker/output/
 node_modules/
 # E2E scratch
 .e2e/
+# Exported artifacts from the client volume (docker cp landing zone)
+downloads/
+*.pfx

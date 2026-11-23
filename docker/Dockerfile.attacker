@@ -1,0 +1,33 @@
+# =============================================================================
+# Dockerfile.attacker - LSFTP attack simulation node (design doc §9)
+#
+# A plain Python 3.12 image with openssl (used to mint a rogue PKI for the MITM
+# suite). No Java, no mTLS material baked in: certificates are mounted read-only
+# at /certs, so the same image also runs as a certificate-less attacker.
+#
+# Build context is the project root (see docker-compose.yml, profile "attack").
+# =============================================================================
+
+FROM python:3.12-alpine
+
+# openssl: rogue CA / leaf generation for the MITM suite.
+RUN apk add --no-cache openssl
+
+RUN adduser -u 10001 -D -h /home/attacker attacker
+
+WORKDIR /opt/attacker
+COPY attacker/ ./
+
+RUN mkdir -p /reports \
+    && chown -R attacker:attacker /opt/attacker /reports
+
+USER attacker
+
+ENV LSFTP_TARGET=https://server:8443 \
+    LSFTP_CA=/certs/ca-cert.pem \
+    LSFTP_CLIENT_CERT=/certs/client-a-cert.pem \
+    LSFTP_CLIENT_KEY=/certs/client-a-key.pem \
+    LSFTP_REPORT_DIR=/reports \
+    PYTHONUNBUFFERED=1
+
+ENTRYPOINT ["python", "run_attacks.py"]

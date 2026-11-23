@@ -1,0 +1,563 @@
+\documentclass[UTF8,10pt,a4paper,fontset=windows]{ctexart}
+
+\usepackage[margin=1.9cm,top=1.9cm,bottom=1.9cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\graphicspath{{assets/}}
+
+\definecolor{accent}{HTML}{1D5FB4}
+\definecolor{graytext}{HTML}{5B6878}
+\definecolor{bg2}{HTML}{F4F6F9}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  urlcolor=accent,
+  citecolor=accent,
+  pdftitle={LSFTP 安全文件传输系统实验报告},
+  pdfauthor={王文浩}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{graytext}《软件与系统安全》实验 1B · LSFTP}
+\fancyhead[R]{\small\color{graytext}王文浩\quad 202649210129088}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.55em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.35em}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parskip}{0.15em}
+\setlength{\parindent}{2em}
+\linespread{0.98}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{0pt}
+\emergencystretch=2em
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{bg2},
+  frame=none,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false
+}
+
+\newcommand{\field}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries 安全文件传输软件设计与实现\par}
+  \vspace{0.35em}
+  {\large LSFTP：多用户并发、全程加密的安全文件传输协议\par}
+  \vspace{0.9em}
+  {\small 《软件与系统安全》实验 1B · 实验报告\par}
+  \vspace{0.35em}
+  {\small 王文浩\quad 202649210129088\quad 中国科学院大学\quad 2026 年 11 月\par}
+  \vspace{0.35em}
+  {\small 源代码（Git）：\url{https://github.com/NaughtyNetizen/lsftp}\par}
+\end{center}
+
+本实验实现了一个多用户、并发、全程加密的文件传输系统 LSFTP。系统在 HTTPS 通道上自定义了一套仿 TCP
+报头风格的应用层帧协议，使用 TLS 1.3 双向证书（mTLS）完成客户端与服务端的相互认证，上传完成后按 64 KiB
+分块做 AES-256-GCM 信封加密落盘，上传和下载全程执行 SHA-256 校验，并支持分块断点续传、按身份限速、
+并发传输与操作审计；上传过程中的临时分块保存在隔离临时区（该明文窗口如实披露，见 \S4.3 与 \S8）。
+交付内容包括 Java 命令行客户端、Thymeleaf Web 界面和 Docker Compose 五节点部署。目前 262 项单元与
+集成测试全部通过，端到端黄金路径验证通过；攻方节点黑盒攻击模拟九个套件（1 个黄金路径回归 + 8 类攻击）
+全部通过（9/9 PASS）。
+
+\section{实验目的与完成情况}
+
+实验 1B 要求实现一种简单但安全的文件传输协议\cite{liu2026}，既要支持多用户并发访问、保证文件完整传输，
+又要能够抵御中间人攻击、DDoS 攻击和 SQL 注入，并使用长连接维持会话；同时要求报告中给出协议头部描述图
+和主要模块的时序图，说明协议的设计原理。按照这些要求，本项目完成了完整的客户端、服务端和部署脚本，
+协议、安全机制与验证手段均围绕实验要求展开。
+
+在协议层面，系统没有直接套用 FTP 或 HTTP 文件接口，而是自定义了 LSFTP v1 协议，把控制信息和文件数据
+分开封装，并加入版本、消息类型、序号、时间戳、会话令牌、上传标识、分块偏移和两级哈希等报头字段。在并发
+层面，服务端对每个用户的上传和下载分别设置并发许可，重活提交到有界线程池，队列满时直接拒绝，避免单个
+用户占满资源；在完整性层面，分块哈希、整文件哈希和 GCM 认证标签共同保证数据在传输和存储两个环节都没有
+被篡改。
+
+安全方面，客户端必须持有 CA 签发的证书才能完成 TLS 握手，从链路上阻断中间人；登录口令用 BCrypt 存储，
+会话令牌在数据库中只保存摘要；连续失败会锁定账户，认证帧报头携带单调递增的序号，令牌有效期较短，使
+攻击者截获帧之后也无法重放。应用层还配置了 IP 和用户两级令牌桶、帧长上限以及 Tomcat 连接上限，用来抵御
+资源耗尽型攻击；数据库访问全部通过 JPA 参数化查询完成，从机制上避免 SQL 注入。
+
+部署和验证方面，项目通过 Docker Compose 拉起 CA、数据库、服务端和两个客户端，一条命令即可复现完整环境。
+自动化测试共 262 项，覆盖认证、锁定、越权、重放、限流、路径穿越、加密、完整性、续传、并发传输和 Web 接口；
+端到端脚本自动完成注册、登录、分块上传、目录查询、下载和哈希比对；另有独立攻方节点执行九个攻击模拟套件
+（1 个黄金路径回归 + 8 类攻击），全部通过（9/9 PASS，详见 \S5.2）。按课程提交要求，交付内容包含源码、
+演示视频（编译、部署、测试全过程）与本报告。课程要求与实现情况的逐条对照见表~\ref{tab:req}。
+
+\begin{table}[htbp]
+\centering\small
+\caption{课程要求与实现对照（$\checkmark$ 表示已实现并有验证证据）}
+\label{tab:req}
+\begin{tabular}{p{3.6cm}p{11.0cm}c}
+\toprule
+课程要求 & 本项目如何解决 & 状态 \\
+\midrule
+简单但安全的文件传输协议 & 自定义 LSFTP v1 帧协议：单端点 \field{POST /lsftp/v1/frame}，控制帧 JSON + 数据帧 64 KiB 分块二进制，报头仿 TCP 字段化设计（\S3） & $\checkmark$ \\
+多用户并发访问 & 每用户上传/下载各 2 个并发许可（信号量）+ 有界传输线程池（核心 8、最大 16、队列 100，拒绝即 4291） & $\checkmark$ \\
+文件完整地传输 & 块级 SHA-256 + 整文件 SHA-256 双重校验 + GCM 认证标签；E2E 脚本对上传/下载结果做 SHA-256 比对 & $\checkmark$ \\
+抵御中间人攻击 & TLS 1.3 + 自签 CA 证书链 + mTLS 双向证书（client-auth: need）；\S5.2 攻方验证 & $\checkmark$ \\
+抵御 DDoS 攻击 & IP 与用户双令牌桶（登录 5 次/分，通用 60/s、30/s）+ Tomcat 连接/线程上限 + 帧体大小限制 + 有界队列；\S5.2 攻方验证 & $\checkmark$ \\
+抵御 SQL 注入 & Spring Data JPA 全程参数化查询 + 用户名/口令正则白名单与文件名黑名单校验；\S5.2 攻方验证 & $\checkmark$ \\
+长连接与 keep-alive & 共享 HttpClient 连接池、显式 Connection: keep-alive；HeartbeatDaemon 每 15 s 心跳，仅 exit 时关闭（\S3.6） & $\checkmark$ \\
+协议设计原理文档 & \S3 给出报头字段描述图（图~\ref{fig:header}）、消息类型表与各模块时序图，\S3.7 论证协议合理性 & $\checkmark$ \\
+Server 端 ACL 配置 & \field{scripts/acl-setup.sh}：chown + chmod 700 + setfacl（User/Group/Mask）；非 root + 只读根文件系统（\S2.3、\S5.1） & $\checkmark$ \\
+Web 开发建议 & 全程 HTTPS；自定义 Token 认证（256 bit 随机令牌、库存哈希、30 min 滑动过期）；Java 21 + Spring Boot + Thymeleaf；Docker Compose 部署 & $\checkmark$ \\
+加分项 $\times$4 & 断点续传（\S3.5）；mTLS 双向证书身份验证（\S3.1）；多文件并发上传下载（\S4.2、\S4.5）；按身份带宽控制（\S4.2） & $\checkmark$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{系统总体设计}
+
+\subsection{设计目标}
+
+系统的设计目标可以归纳为三点。第一是安全优先，网络、数据库和文件系统三条信任边界都必须有明确的防护，
+不能把安全寄托在客户端的配合上。第二是协议自洽，客户端和服务端共用同一套编解码实现，避免两侧对报头、
+消息类型或错误码的理解出现偏差。第三是可复现，判卷时只需要执行构建和启动命令，不依赖任何外部服务或
+手工配置，端到端脚本能够自动证明功能正确。
+
+\subsection{模块划分与技术选型}
+
+整个工程按 Maven 三模块组织。\field{lsftp-common} 是协议层，包含帧编解码、请求响应对象和文件名校验等
+工具，不依赖 Spring，由服务端和客户端共同引用；\field{lsftp-server} 是 Spring Boot 服务端，内部按安全
+过滤、业务服务、传输引擎、加密存储的顺序分层；\field{lsftp-client} 提供命令行交互、mTLS 连接和并发任务管理。
+这样划分之后，协议修改只需要改一处，服务端和客户端不会出现行为不一致。
+
+技术选型上，运行时使用 Java 21，服务端使用 Spring Boot 3.4.5，包含 Spring Security、Spring Data JPA 和
+Thymeleaf，数据库为 MySQL 8.4，测试环境使用 H2 的 MySQL 兼容模式。选择 Java 是因为强类型便于把协议字段
+和密码学接口封装成不易误用的形式；选择 Spring 过滤器链是为了把限流、认证和路径规范化统一放在协议端点
+之前执行；JPA 的参数化查询可以从机制上消除 SQL 注入；H2 则让测试不依赖外部数据库。传输安全采用 TLS 1.3
+\cite{rfc8446} 和自签 CA 的 mTLS，密码学原语使用 AES-256-GCM、BCrypt、SHA-256 和 SecureRandom，测试框架
+为 JUnit 5、MockMvc 与 Mockito。
+
+\subsection{部署方式}
+
+部署拓扑如图~\ref{fig:deploy} 所示。\field{ca} 是一次性初始化容器，用 openssl 生成 4096 位 CA，为服务端和
+两个客户端签发证书并导出 PKCS\#12 文件，写入共享证书卷后退出。数据库通过健康检查之后服务端才开始启动，
+两个客户端容器各自持有自己的证书，其中 \field{client-b} 持有独立证书，用于对照演示节点身份与用户身份
+两层分离；跨用户越权在攻击套件中以两个普通账号验证（\S5.2）。服务端以非 root 用户运行，根文件系统只读，
+只有存储卷和临时目录可写，从而缩小被攻破之后的破坏范围。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{fig-deploy.png}
+\caption{五节点容器拓扑与启动依赖}
+\label{fig:deploy}
+\end{figure}
+
+\section{LSFTP 协议设计}
+
+\subsection{帧结构与报头}
+
+文件传输协议如果直接建立在 TCP 上，需要自行处理连接管理、加密和重传，工作量较大。本项目采用 HTTPS 作为
+承载，在其上设计应用层帧协议，既保留了协议设计的核心内容，又能直接使用 TLS 1.3 提供的机密性和服务端身份
+认证\cite{rfc8446}。控制帧的载荷是 JSON，便于表达登录、目录、删除等带结构的请求；数据帧的载荷是 64 KiB
+的二进制分块，避免 Base64 编码带来的体积膨胀。协议只使用 \field{POST /lsftp/v1/frame} 一个端点，控制帧
+大小限制为 64 KiB。
+
+报头字段如图~\ref{fig:header} 所示。线上报头以 \field{LSFTP-*} HTTP 头字段的文本形式承载，图中按 TCP
+报头的 32 位行风格给出各字段的逻辑宽度与语义，为逻辑示意而非二进制线格式。版本字段用于标识协议版本；
+类型字段区分注册、登录、上传、下载、心跳等消息；序号在会话内严格单调递增，用于防止重放；时间戳记录
+发送时刻，服务端只接受前后 30 秒以内的帧；令牌字段携带登录后获得的会话令牌；上传标识和偏移字段用于
+定位分块；文件名、文件大小和两级哈希字段用于校验和存储。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{fig-header.png}
+\caption{报头字段的位宽、字段名与语义（逻辑布局，线上以 HTTP 头字段文本承载）}
+\label{fig:header}
+\end{figure}
+
+\subsection{消息类型与错误码}
+
+协议共定义 24 个消息类型，除下载请求对应元数据与内容两类响应外，其余消息均按请求/响应成对编号，另有
+统一的错误帧，全部类型见表~\ref{tab:msg}。错误码按语义划分为参数非法、未认证、越权、资源不存在、重放
+冲突、超出配额、账户锁定和限流等类别，并分别映射到 400、401、403、404、409、413、423 和 429 等 HTTP
+状态码，客户端据此展示统一的失败原因；内部错误统一返回 5001（HTTP 500），不向客户端泄露异常堆栈或
+数据库信息，映射关系见表~\ref{tab:err}。
+
+\begin{table}[htbp]
+\centering\small
+\caption{LSFTP v1 消息类型（编号为两位十六进制编码）}
+\label{tab:msg}
+\begin{tabular}{@{}cl@{\hspace{1.6cm}}cl@{}}
+\toprule
+编号 & 类型 & 编号 & 类型 \\
+\midrule
+00/01 & REGISTER 请求/响应 & 34/42 & UPLOAD\_INIT 请求/响应 \\
+11/12 & LOGIN 请求/响应 & 35/43 & UPLOAD\_CHUNK 请求/响应 \\
+13/14 & LOGOUT 请求/响应 & 36/44 & UPLOAD\_COMPLETE 请求/响应 \\
+21/22 & CATALOG 请求/响应 & 37/45 & RESUME\_QUERY 请求/响应 \\
+31/32/33 & FILE\_REQUEST / METADATA / CONTENT & 38/39 & DELETE 请求/响应 \\
+40/41 & HEARTBEAT 请求/响应 & 7F & ERROR（统一错误帧） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{错误码与 HTTP 状态码映射}
+\label{tab:err}
+\begin{tabular}{@{}cl@{\hspace{1.6cm}}cl@{}}
+\toprule
+码 & 含义 & 码 & 含义 \\
+\midrule
+4001 & 参数/文件名非法（400） & 4091 & 重放冲突（409） \\
+4011 & 未认证/令牌失效（401） & 4131 & 超大小/超配额（413） \\
+4031 & 越权访问（403） & 4231 & 账户锁定（423） \\
+4041 & 资源不存在（404） & 4291 & 限流（429） \\
+5001 & 内部错误（500，不泄露细节） &  &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{认证流程}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\linewidth]{fig-auth-seq.png}
+\caption{注册、登录与登出交互}
+\label{fig:auth}
+\end{figure}
+
+注册和登录帧不携带令牌。口令以 BCrypt strength 12 的哈希存储\cite{provos1999}，登录成功后服务端生成
+32 字节随机令牌，数据库中只保存该令牌的 SHA-256 摘要，即使数据库泄露，攻击者也无法直接使用令牌。认证
+模块的交互过程如图~\ref{fig:auth} 所示，注册时先校验用户名和口令格式，登录时校验哈希并签发令牌，登出时
+删除会话记录。连续失败达到 5 次后账户锁定 15 分钟，锁定计数在数据库行锁保护下更新，避免并发请求绕过
+上限；锁定发生的瞬间会吊销该用户的全部会话，防止锁定之前签发的令牌继续使用。
+
+\subsection{上传流程}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.60\linewidth]{fig-upload-seq.png}
+\caption{分块上传、完整性校验与原子提交}
+\label{fig:upload}
+\end{figure}
+
+上传分为初始化、分块传输和完成三个阶段，如图~\ref{fig:upload} 所示。客户端先发送上传初始化帧，携带文件名、
+文件大小和整文件哈希，服务端校验磁盘配额、并发数和文件名之后创建上传任务并返回上传标识。随后客户端按
+64 KiB 逐块发送数据帧，每块携带偏移和块哈希，服务端检查偏移是否连续、块哈希是否匹配，通过后追加写入
+隔离的临时文件。所有分块接收完毕后，客户端发送上传完成帧，服务端重新计算整文件哈希，逐块执行 GCM 加密，
+最后原子地移动到正式存储目录并写入数据库。上传期间的临时分块以明文保存在隔离区（\S4.3 披露）。
+
+\subsection{下载与续传流程}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-download-seq.png}
+\caption{块对齐的流式解密下载}
+\label{fig:download}
+\end{figure}
+
+下载使用文件请求帧，请求中携带文件标识和偏移，偏移必须按 64 KiB 对齐。服务端先校验文件所有权和角色权限，
+然后从该偏移对应的密文块开始逐块解密，一边解密一边向客户端流式发送，客户端边接收边计算 SHA-256，收满
+文件大小后与元数据中的整文件哈希比对；续传下载（偏移大于 0）时，客户端会先对本地已有前缀补算 SHA-256
+再继续接收，保证前半段同样经过校验。由于每个分块独立加密，服务端可以从任意块边界开始解密，这是下载
+能够断点续传的前提，具体交互如图~\ref{fig:download} 所示。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-resume-seq.png}
+\caption{上传与下载的断点恢复}
+\label{fig:resume}
+\end{figure}
+
+上传恢复通过恢复查询帧完成，客户端提交文件名、文件大小和整文件哈希，服务端在未完成任务中查找匹配项并
+返回已接收的字节数，客户端从该偏移继续发送剩余分块；下载恢复则直接以块对齐的偏移重新发起文件请求。
+两条恢复路径都不需要重新传输已经完成的部分，交互过程如图~\ref{fig:resume} 所示。
+
+\subsection{长连接与心跳}
+
+客户端登录成功后启动心跳守护线程，每 15 秒发送一次心跳帧，帧中携带单调序号、时间戳和会话令牌。服务端
+Tomcat 的空闲连接超时设置为 60 秒，大于心跳间隔，并且不限制单连接的最大请求数，因此连接不会在传输间隙被
+服务端关闭。客户端共享一个 HttpClient 连接池，并显式声明 keep-alive，只有在用户输入退出命令时才停止心跳、
+关闭连接池并登出。这样既满足实验对长连接的要求，也避免了每次请求重新握手带来的额外开销，交互过程如
+图~\ref{fig:heartbeat} 所示。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-heartbeat-seq.png}
+\caption{心跳与长连接维护（守护线程 + Tomcat keep-alive 参数）}
+\label{fig:heartbeat}
+\end{figure}
+
+\subsection{协议正确性}
+
+协议能够正确运行，主要依赖四个机制。其一是由接收方确认传输结束：客户端在初始化阶段就告知文件总字节数，
+服务端收满即完成，不依赖发送方关闭连接，因此不存在“发送方无法告知文件大小”的问题。其二是偏移连续与幂等
+重传：服务端只接受与当前已收字节数相等的偏移，乱序或空洞会被拒绝，同一分块重复发送不会破坏状态，配合恢复
+查询就可以从任意断点继续。其三是双重完整性校验：块级哈希保证每一块写入正确，整文件哈希保证所有块按序
+拼接正确，GCM 标签保证静态密文未被篡改；块级与整文件哈希失败可定位到上传任务或文件，GCM 解密失败仅报告
+完整性错误（\S4.3）。其四是有序性与新鲜性：会话内序号严格单调递增，配合 30 秒时间窗和 30 分钟滑动过期的
+令牌，使窃听到的帧无法重放；上传完成操作按上传标识串行化，保证校验、加密和入库是原子的一步。
+
+\section{主要功能实现}
+
+\subsection{认证与会话}
+
+认证模块的实现重点在于口令和令牌的处理。口令使用 BCrypt 哈希\cite{provos1999}，计算成本较高，能够抵御
+离线字典攻击；令牌由 SecureRandom 生成 32 字节随机数并做 Base64URL 编码，数据库只保留摘要，验证时重新
+计算摘要后比对。账户锁定使用悲观行锁读取用户记录，确保并发登录时失败计数不会丢失，锁定后立即删除该
+用户的所有会话。令牌认证过滤器在协议端点之前执行，依次检查令牌是否存在、是否过期、序号是否递增以及
+时间戳是否在允许范围内，任何一项不满足都返回未认证或重放冲突。
+
+\subsection{传输引擎与限速}
+
+上传和下载各自维护一张“用户到信号量”的映射表，每个用户最多同时进行两个上传和两个下载。分块写入在请求
+线程中完成（写入前后消费带宽令牌），重活——上传完成的整文件校验与加密、下载的流式解密——提交到有界线程池
+（核心线程 8 个、最大 16 个、队列长度 100），队列满时返回限流错误，把资源耗尽转化为客户端可以理解的失败，
+而不是让服务端无响应。带宽控制采用按角色区分的字节令牌桶，普通用户 1 MiB/s，VIP 用户 10 MiB/s（配置值
+1048576 / 10485760 B/s），管理员不限速，令牌在服务端发送和接收循环中消费，客户端无法绕过。上传完成操作
+按上传标识加锁，状态检查与最终提交在同一个临界区内完成，重复提交只会命中终态校验而失败。
+
+\subsection{加密存储}
+
+存储采用信封加密，结构如图~\ref{fig:crypto} 所示。每个文件生成一个随机 AES-256 数据密钥，由环境变量中的
+主密钥以 GCM 方式\cite{nist80038d} 包裹后存入数据库，主密钥本身不落库。落盘内容为 64 KiB 明文块各自独立
+加密后顺序拼接（最后一块可能不足 64 KiB），每块使用随机 12 字节 nonce 和 128 位认证标签，因此可以按块
+随机解密，下载续传才得以实现。文件保存在 \field{storage/\{userId\}/\{fileId\}.enc}，用户提供的原始文件名
+只存数据库；尚未完成的上传以明文暂存在隔离的临时目录（\field{storage/tmp/\{uploadId\}.part}），对目录列举
+不可见，提交时加密并通过原子移动迁移到正式位置——上传期间的明文窗口如实披露于 \S8。存储服务对用户标识、
+文件标识和上传标识做白名单校验，并在路径规范化之后强制检查结果仍位于存储根目录内，任何越界请求都会被
+拒绝并记录审计事件。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-crypto.png}
+\caption{信封加密与隔离存储布局}
+\label{fig:crypto}
+\end{figure}
+
+\subsection{目录列举与删除}
+
+目录查询帧（编号 21）仅返回调用者本人的 ACTIVE 文件，底层使用 JPA 参数化查询按属主隔离。
+删除帧（编号 38）先校验文件标识为 UUID（否则返回 4001 并记 TRAVERSAL 审计），再校验调用者为
+所有者或管理员（否则 4031），随后删除密文文件并将记录标记为 DELETED，全程写入审计日志。用户提供的原始
+文件名只存数据库，磁盘上只有 UUID 命名的密文文件，路径穿越在命名层即被消除。交互过程如图~\ref{fig:catalog}
+所示。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-catalog-seq.png}
+\caption{目录列举与删除交互}
+\label{fig:catalog}
+\end{figure}
+
+\subsection{客户端与 Web 界面}
+
+命令行客户端提供登录、上传、下载、目录、删除、任务查看等交互命令，上传下载在后台线程执行，用户可以继续
+输入其他命令，任务表实时显示方向、进度和状态。Web 界面基于 Thymeleaf 渲染，前端使用原生 JavaScript 遵循
+同一帧协议规范（帧头字段与错误码和 CLI 一致）调用协议端点，提供文件列表、上传下载、任务进度和审计日志
+页面；审计查询使用受 ROLE\_ADMIN 保护的 \field{/admin/api/audit}，与协议帧共用同一 LSFTP-Token 会话体系，
+交互过程如图~\ref{fig:audit} 所示。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{fig-audit-seq.png}
+\caption{审计模块：Token 认证 + ROLE\_ADMIN 授权 + 审计查询}
+\label{fig:audit}
+\end{figure}
+
+图~\ref{fig:ui1} 至图~\ref{fig:ui3} 是通过 mTLS 客户端证书访问真实运行环境得到的界面截图，分别展示文件
+管理、传输任务和审计日志；其中审计页为 ADMIN 角色账号截取（测试账号临时提升后截取，见附录）。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{ui-04-files-list.png}
+\caption{文件管理页：上传后的文件列表、SHA-256 摘要与操作入口}
+\label{fig:ui1}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.80\linewidth]{ui-07-tasks-both.png}
+\caption{传输任务页：上传与下载任务的方向、进度和状态}
+\label{fig:ui2}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.74\linewidth]{ui-08-audit.png}
+\caption{审计日志页（ADMIN）：登录、上传、下载、续传等事件记录}
+\label{fig:ui3}
+\end{figure}
+
+\section{安全性设计与验证}
+
+\subsection{各类攻击的防护}
+
+针对中间人攻击，系统要求客户端和服务端都出示由同一 CA 签发的证书，Tomcat 配置为必须验证客户端证书，
+没有合法证书的连接在 TLS 握手阶段就会失败，攻击者无法通过伪造服务器或截获流量获取明文。针对传输和存储
+篡改，除 TLS 之外还有分块哈希、整文件哈希和 GCM 认证标签三层保护，任何一层被破坏都会导致校验失败。
+
+针对身份伪造和暴力破解，口令使用 BCrypt 存储，连续失败 5 次锁定账户 15 分钟，同时按 IP 限制登录频率，
+未知用户和错误口令返回相同的提示，避免攻击者枚举用户名。针对重放攻击，会话帧必须携带严格递增的序号和
+有效时间戳，令牌 30 分钟滑动过期，登出或锁定时立即失效。针对 SQL 注入，所有数据库访问都通过 JPA 的参数化
+查询完成；用户名与口令在进入业务逻辑之前经正则白名单校验，文件名经黑名单校验（拒路径分隔符、控制字符
+与 Windows 保留名，允许任意 Unicode 文件名，见 \S8 说明）。
+
+针对路径穿越和越权访问，文件名只做展示用途，实际存储名由服务端生成，路径规范化之后必须位于存储根目录
+内；每个文件操作都会校验所有权和角色，普通用户无法读取或删除他人的文件。针对资源耗尽，系统使用 IP 和用户
+两级令牌桶、帧长上限、连接数上限、有界线程池和每用户并发许可，把攻击影响限制在可控范围内。针对未授权
+目录访问，容器以非 root 用户运行，存储目录权限设为 700，入口脚本还会执行 setfacl 配置属主、属组和掩码，
+并以只读根文件系统限制运行时的写操作。
+
+\subsection{攻击模拟结果}
+
+项目包含一个独立的攻方节点，使用 Python 3 标准库实现，不依赖 requests 或 cryptography，可以构建成容器接入
+服务端所在的 bridge 网络，证书卷以只读方式挂载。运行脚本会自动拉起 CA、数据库和服务端，再以 attack profile
+启动攻方容器，结束后把逐条证据写入 \field{attack\_report.txt} 和 \field{attack\_report.json}。九个套件分别是
+黄金路径回归、中间人、SQL 注入、帧重放、越权、路径穿越、分块篡改、口令爆破和应用层洪泛，其中黄金路径为
+回归验证，其余 8 个为攻击套件；除中间人用例使用攻击者自签 CA 外，其余用例都在持有 client-a 节点证书和普通
+账号的前提下发起，以便检验 TLS 之内的鉴权和状态机，而不是被 TLS 挡在门外。结果汇总见表~\ref{tab:attack}。
+
+\begin{table}[htbp]
+\centering\small
+\caption{攻方节点九套件结果汇总（2026-11-21 全量运行，总耗时约 3 分 15 秒）}
+\label{tab:attack}
+\begin{tabular}{lp{9.0cm}cr}
+\toprule
+套件 & 验证内容 & 结果 & 耗时 \\
+\midrule
+smoke 黄金路径回归 & mTLS 登录、心跳、分 5 帧上传 262465 字节、下载字节一致、64 KiB 对齐续传、删除，前后哈希一致 & PASS & 0.8 s \\
+mitm 中间人 & 无证书/伪造 CA 客户端证书/伪造服务器证书/TLS 1.2 降级/明文 HTTP 五路全部被拒 & PASS & 0.3 s \\
+sqli SQL 注入 & 登录/注册/文件名/fileId 四入口载荷投递，均被拒或按字面保存 & PASS & 38.0 s \\
+replay 帧重放 & 原样重放、旧序号、序号回退、时间窗外、登出后令牌复用 & PASS & 25.7 s \\
+privesc 越权 & 跨用户下载/删除/追加/完成、伪造令牌、非 ADMIN 调用审计 API & PASS & 25.9 s \\
+traversal 路径穿越 & 12 类非法文件名、编码变体、非法 ID、非法下载偏移 & PASS & 0.7 s \\
+tamper 篡改 & 分块体/块哈希/整文件哈希篡改、截断提前提交 & PASS & 0.3 s \\
+brute 口令爆破 & 登录 IP 限流 4291、5 次失败锁定 4231、全程无令牌签发 & PASS & 89.3 s \\
+flood 应用层洪泛 & 120 帧洪泛、70 KiB 超长帧 4131、并发上传上限 2、伪造令牌全拒 & PASS & 5.2 s \\
+\midrule
+合计 & 9 个套件全部通过（1 个黄金路径回归 + 8 类攻击），失败 0，VERDICT: PASS & 9/9 & $\approx$3 分 15 秒 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+最近一次全量运行的结果为 9 个套件全部通过，失败 0 个，报告结论为 PASS，耗时约 3 分 15 秒。黄金路径用例在
+TLS 1.3 会话内完成登录、心跳、分 5 帧上传 262465 字节、下载字节一致、64 KiB 对齐续传和删除，前后哈希一致。
+中间人用例中，不带证书的连接收到 CERTIFICATE\_REQUIRED 告警，使用伪造 CA 签发的客户端证书收到
+CERTIFICATE\_UNKNOWN，攻击者伪造的服务器证书被客户端以无法获取本地签发者拒绝，TLS 1.2 降级收到
+PROTOCOL\_VERSION 告警，明文 HTTP 在进入协议前即被拒绝。注入用例对登录、注册、文件名和文件标识分别投递
+OR 1=1、UNION SELECT、DROP TABLE 等载荷，登录与注册返回 4011 或 4001，带注入串的文件名按字面保存，数据库
+仍可正常使用。
+
+重放用例覆盖原样重放、旧序号、序号回退、超出正负 30 秒时间窗和登出后复用令牌，分别得到 4091、4001 和 4011；
+越权用例中，用户 B 下载或删除用户 A 的文件得到 4031，伪造令牌同样被拒绝。穿越用例构造上级目录、绝对路径、
+Windows 设备名、控制字符、百分号编码和非法 UUID，文件标识与上传标识一律按 UUID 校验并返回 4001，编码型
+文件名按字面存储（与目录条目逐字节一致，测试后删除），未对齐、负数或越过文件末尾的下载偏移也被拒绝。
+篡改用例把分块体或块哈希改错、把整文件哈希改错、或在上传未完成时提前提交，均返回 4001；被拒绝的分块不会
+推进已收偏移，重传后仍可正常提交，目录中不会留下残片。
+
+爆破与洪泛用例验证限流边界。连续错误口令使登录 IP 桶触发 4291，5 次失败后账户锁定，即使输入正确口令也
+返回 4231，未知用户与错误口令的提示完全相同，整个过程没有签发任何令牌。洪泛用例并发发送 120 帧，其中 70 帧
+被 4291 拒绝，其余 50 帧在 0.70 秒内完成，p95 延迟 9 毫秒，说明服务端在压力下仍能响应；70 KiB 超长帧返回
+4131 且连接保持可用，4 路并发上传只接受 2 路，24 路伪造令牌全部返回 4011，洪泛结束后上传、下载和完整性
+校验仍然正常。
+
+由于登录 IP 桶每分钟只有 5 个令牌，套件在连续用例之间设置 pacing 等待以避免误触限流；爆破用例故意不等待，
+以便观察 4291 和 4231。单元测试中的负面用例与攻方节点的黑盒验证互为补充，前者直接调用服务层，后者从网络
+侧发起真实流量。洪泛用例只验证应用层防护，不宣称能够抵御网络层的大流量攻击。
+
+\section{测试结果}
+
+项目使用 JUnit 5 和 MockMvc 编写了 262 项测试，其中协议层 24 项，服务端 155 项，客户端 83 项，全部通过，
+没有失败、错误或跳过，分布见表~\ref{tab:tests}。服务端测试使用 H2 数据库和测试证书，不依赖外部 MySQL；
+客户端测试内置了桩服务端和测试 PKI，可以在没有网络的情况下验证 TLS 上下文、心跳、上传下载和并发任务
+管理。测试覆盖了认证、锁定、权限、越权、重放、限流、路径穿越、加密解密、完整性校验、断点续传、并发传输、
+Web 接口和审计查询，其中相当一部分是负面用例，用来证明攻击会被拒绝。
+
+\begin{table}[htbp]
+\centering\small
+\caption{测试分布与覆盖内容}
+\label{tab:tests}
+\begin{tabular}{lcp{9.8cm}}
+\toprule
+模块 & 测试数 & 覆盖内容 \\
+\midrule
+\field{lsftp-common} & 24 & 帧编解码、消息编号、文件名校验、SHA-256 \\
+\field{lsftp-server} & 155 & 认证/锁定/RBAC/越权/重放/限流/路径穿越/加密/完整性/续传、并发传输、Web UI、审计 API \\
+\field{lsftp-client} & 83 & CLI 参数、mTLS 上下文、心跳守护、上传下载、并发任务管理（内置 Stub 服务端与测试 PKI） \\
+合计 & 262 & 0 失败 / 0 错误 / 0 跳过 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+除单元和集成测试外，项目提供端到端脚本，自动启动 CA、数据库和服务端，向客户端卷注入一个 1.5 MB 的种子
+文件，驱动合法客户端完成注册、登录、上传 24 个分块、目录查询、下载和哈希比对，全部成功时输出 E2E PASS。
+脚本中的期望哈希由种子文件实时计算，不写死任何常量，因此可以重复运行，也可以替换种子文件验证其他大小
+和内容的传输。
+
+\section{加分项实现}
+
+四个加分项均已完成。断点续传方面，上传按偏移连续追加，断线后通过恢复查询获取服务端已接收的字节数并从
+断点继续，下载按块对齐的偏移重新请求，服务端从对应密文块开始解密；黄金路径套件验证了 64 KiB 对齐的下载
+续传（smoke，\S5.2）。基于公钥的身份验证方面，系统使用双向证书，自签 CA 分别为服务端和两个客户端签发证书，
+客户端没有证书就无法建立连接。多文件并发方面，命令行客户端维护并发任务表，Web 任务页实时展示每个任务的
+方向和进度，服务端通过线程池和每用户信号量控制总并发；攻方套件验证了 4 路并发上传只接受 2 路（flood，
+\S5.2）。按身份控制带宽方面，服务端根据用户角色使用不同的字节令牌桶，普通用户 1 MiB/s，VIP 用户 10 MiB/s，
+管理员不限速，限速在服务端执行，客户端无法绕过；带宽桶的速率边界由冻结时钟的单元测试验证
+（BandwidthLimiterTest）。
+
+\section{存在的问题与改进方向}
+
+目前仍有以下几点不足，如实记录。攻击套件的洪泛用例只验证应用层防护，能够说明令牌桶、有界线程池和并发
+许可有效，但不能代表对网络层大流量攻击的抵御能力，实际部署还需要前置流量清洗设备。证书体系没有实现撤销
+列表或在线状态查询，证书有效期为 365 天，生产环境应当缩短有效期并配合自动轮换。攻方节点依赖共享证书卷
+和固定测试账号，在真实环境中应改为独立的测试租户和只读凭据挂载，避免测试账号影响线上数据。
+
+实现层面的已知取舍包括：上传期间的临时分块以明文保存在隔离临时区，仅靠 TLS 与目录 ACL 保护，提交时才
+加密落盘，生产环境可改为分块到达即加密或对临时区启用加密卷；文件名校验为黑名单而非白名单，允许任意
+Unicode 文件名（正文中的白名单表述以本节为准）；certs 共享卷权限为 644 且口令固定为 changeit，演示环境
+的便利取舍，生产应逐节点签发与隔离；Docker Compose 中主密钥存在默认回退值，生产必须注入
+LSFTP\_MASTER\_KEY。其余待改进项包括：废弃上传无超时回收、会话滑动续期无绝对寿命上限、\field{/admin/api}
+未纳入限流桶，以及登录对不存在用户不执行 BCrypt 带来的时间侧信道（错误文案已统一）。
+
+\section*{附录：源代码与运行方式}
+
+源代码托管在 \url{https://github.com/NaughtyNetizen/lsftp}（当前为私密仓库，提交后可转公开），包含三个 Maven
+模块、Docker 镜像与证书脚本、ACL 与端到端脚本以及 attacker 攻方节点。运行时执行
+\field{docker compose up -d --build} 启动全部节点，再用 \field{docker compose run --rm client-a} 进入客户端；
+构建与测试使用 \field{sh scripts/dev-build.sh}，攻击模拟使用 \field{sh scripts/run-attacks.sh}。
+
+Web 界面通过浏览器访问：导入 client-a 的 PKCS\#12 客户端证书（口令见 .env 的 CERT\_PASSWORD）并信任自签 CA
+后，访问 \url{https://localhost:8443/}。审计页需要 ADMIN 角色：登录后在 db 容器执行
+\field{UPDATE users SET role='ADMIN' WHERE username='...'}；VIP 同理设置 \field{role='VIP'}（用于观察
+10 MiB/s 带宽档）。按课程提交要求，交付内容包含源码（Git 仓库见上）、演示视频（编译、部署、测试全过程）与
+本报告。
+
+\begin{thebibliography}{9}
+\bibitem{rfc8446} E. Rescorla. The Transport Layer Security (TLS) Protocol Version 1.3. RFC 8446, IETF, 2018.
+\bibitem{nist80038d} M. Dworkin. Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC. NIST SP 800-38D, 2007.
+\bibitem{provos1999} N. Provos, D. Mazi\`eres. A Future-Adaptable Password Scheme. USENIX Annual Technical Conference, 1999.
+\bibitem{liu2026} 刘鹏. 《软件与系统安全》实验 1 讲解（实验 1B：安全文件传输软件设计与实现）. 中国科学院大学, 2026.
+\end{thebibliography}
+
+\end{document}

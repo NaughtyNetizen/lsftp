@@ -1,0 +1,9 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Policies\Google\Chrome\AutoSelectCertificateForUrls]
+"1"="{\"pattern\":\"https://localhost:8443\",\"filter\":{\"SUBJECT\":{\"CN\":\"browser\"}}}"
+"2"="{\"pattern\":\"https://localhost\",\"filter\":{\"SUBJECT\":{\"CN\":\"browser\"}}}"
+
+[HKEY_CURRENT_USER\Software\Policies\Microsoft\Edge\AutoSelectCertificateForUrls]
+"1"="{\"pattern\":\"https://localhost:8443\",\"filter\":{\"SUBJECT\":{\"CN\":\"browser\"}}}"
+"2"="{\"pattern\":\"https://localhost\",\"filter\":{\"SUBJECT\":{\"CN\":\"browser\"}}}"
