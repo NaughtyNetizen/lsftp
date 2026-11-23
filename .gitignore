@@ -25,3 +25,8 @@ node_modules/
 # Exported artifacts from the client volume (docker cp landing zone)
 downloads/
 *.pfx
+
+# LaTeX intermediates
+*.aux
+*.log
+*.out
