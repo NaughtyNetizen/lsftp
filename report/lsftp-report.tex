@@ -532,10 +532,11 @@ LSFTP\_MASTER\_KEY。其余待改进项包括：废弃上传无超时回收、�
 \field{docker compose up -d --build} 启动全部节点，再用 \field{docker compose run --rm client-a} 进入客户端；
 构建与测试使用 \field{sh scripts/dev-build.sh}，攻击模拟使用 \field{sh scripts/run-attacks.sh}。
 
-Web 界面通过浏览器访问：运行 \field{browser-certs/install.ps1} 导入浏览器专用客户端证书（CN=browser，
-口令见 .env 的 CERT\_PASSWORD）并信任自签 CA，再导入 \field{chrome-autoselect.reg} 使 Chrome/Edge 对该站点
-自动选择此证书，随后访问 \url{https://localhost:8443/}（详见 \field{browser-certs/README.md}）。审计页需要
-ADMIN 角色：登录后在 db 容器执行
+Web 界面通过浏览器访问：仓库不含 PKCS\#12/私钥材料（已在 \field{.gitignore} 排除），判卷时执行
+\field{docker compose up -d --build} 后由 \field{ca} 容器把整套 PKI 生成到共享 \field{certs}
+卷，从卷中导出 \field{client-a-keystore.p12}（口令即 .env 的 CERT\_PASSWORD，演示默认 changeit）
+导入浏览器并信任同卷的 \field{ca-cert.pem}，随后访问 \url{https://localhost:8443/}；作者机器上的
+一键导入与 Chrome/Edge 自动选证策略见 \field{browser-certs/README.md}。审计页需要 ADMIN 角色：登录后在 db 容器执行
 \field{UPDATE users SET role='ADMIN' WHERE username='...'}；VIP 同理设置 \field{role='VIP'}（用于观察
 10 MiB/s 带宽档）。按课程提交要求，交付内容包含源码（Git 仓库见上）、演示视频（编译、部署、测试全过程）与
 本报告。
